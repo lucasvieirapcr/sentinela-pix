@@ -1,0 +1,175 @@
+# Configuração do simulador de banco do Sentinela PIX.
+# Todos os dados são sintéticos. Os padrões de fraude são simplificados, em nível geral.
+
+seed: 42
+start_date: 2026-01-01
+# Dias de histórico gerados em lote (treino e teste da Fase 2).
+history_days: 180
+# Horizonte total do "mundo" (histórico + streaming). O streaming continua do dia seguinte ao histórico.
+horizon_days: 365
+n_customers: 10000
+
+# Perfis de cliente. `share` = fração da base. Horários: mistura de picos (hora, desvio, peso).
+profiles:
+  assalariado:
+    share: 0.40
+    income_median: 3200
+    income_sigma: 0.45
+    daily_tx_rate: 1.3
+    amount_median_pct_income: 0.03
+    amount_sigma: 1.0
+    n_contacts: [8, 15]
+    hour_peaks:
+      - {hour: 7.5, sd: 1.0, weight: 1.0}
+      - {hour: 12.5, sd: 1.0, weight: 1.0}
+      - {hour: 19.5, sd: 1.5, weight: 1.5}
+    recurring_prob: 0.70
+    victim_weight: 1.0
+    internet_banking_share: 0.15
+  autonomo:
+    share: 0.20
+    income_median: 4000
+    income_sigma: 0.80
+    daily_tx_rate: 2.5
+    amount_median_pct_income: 0.03
+    amount_sigma: 1.2
+    n_contacts: [15, 30]
+    hour_peaks:
+      - {hour: 10.0, sd: 2.0, weight: 1.0}
+      - {hour: 15.0, sd: 2.0, weight: 1.0}
+      - {hour: 20.0, sd: 2.0, weight: 0.5}
+    recurring_prob: 0.40
+    victim_weight: 1.0
+    internet_banking_share: 0.20
+  aposentado:
+    share: 0.15
+    income_median: 2400
+    income_sigma: 0.40
+    daily_tx_rate: 0.5
+    amount_median_pct_income: 0.04
+    amount_sigma: 0.9
+    n_contacts: [3, 6]
+    hour_peaks:
+      - {hour: 9.0, sd: 1.5, weight: 1.5}
+      - {hour: 15.0, sd: 1.5, weight: 0.5}
+    recurring_prob: 0.80
+    # Peso maior: grupo mais visado por golpes, segundo materiais públicos de prevenção.
+    victim_weight: 2.0
+    internet_banking_share: 0.30
+  estudante:
+    share: 0.15
+    income_median: 1200
+    income_sigma: 0.50
+    daily_tx_rate: 1.8
+    amount_median_pct_income: 0.03
+    amount_sigma: 1.0
+    n_contacts: [10, 20]
+    hour_peaks:
+      - {hour: 13.0, sd: 2.0, weight: 0.7}
+      - {hour: 19.0, sd: 2.0, weight: 1.0}
+      - {hour: 23.0, sd: 1.5, weight: 0.6}
+    recurring_prob: 0.20
+    victim_weight: 0.8
+    internet_banking_share: 0.05
+  pequeno_comerciante:
+    share: 0.10
+    income_median: 7000
+    income_sigma: 0.60
+    daily_tx_rate: 3.5
+    amount_median_pct_income: 0.04
+    amount_sigma: 1.1
+    n_contacts: [20, 40]
+    hour_peaks:
+      - {hour: 9.0, sd: 1.5, weight: 1.0}
+      - {hour: 14.0, sd: 2.0, weight: 1.0}
+      - {hour: 18.0, sd: 1.5, weight: 0.6}
+    recurring_prob: 0.50
+    victim_weight: 0.7
+    internet_banking_share: 0.40
+
+# Sazonalidade: multiplica a taxa diária de PIX.
+seasonality:
+  payday_days: [5, 20]
+  payday_multiplier: 1.5
+  # Segunda a domingo
+  weekday_multipliers: [1.00, 0.95, 0.95, 1.00, 1.15, 1.20, 0.80]
+  holidays:
+    2026-02-16: 0.85  # carnaval
+    2026-02-17: 0.85  # carnaval
+    2026-04-03: 0.80  # sexta-feira santa
+    2026-05-08: 1.30  # véspera do Dia das Mães
+    2026-05-09: 1.30
+    2026-06-12: 1.30  # Dia dos Namorados
+    2026-11-27: 1.50  # Black Friday
+    2026-12-23: 1.50
+    2026-12-24: 1.50
+    2026-12-25: 0.70  # Natal
+
+behavior:
+  # Probabilidade de o PIX ir para um contato habitual (o resto vai para alguém novo).
+  known_recipient_prob: 0.85
+  # Quando o destinatário é novo, chance de ser um comerciante.
+  new_recipient_merchant_prob: 0.60
+  # Fração dos contatos habituais que são comerciantes.
+  merchant_share_in_contacts: 0.30
+  # Expoente da lei de Zipf: poucos contatos recebem a maior parte dos PIX.
+  contact_zipf_exponent: 1.1
+  # Heterogeneidade de atividade entre clientes (gama com média 1).
+  activity_gamma_shape: 2.0
+  # Valor máximo de um PIX normal, em múltiplos da renda mensal.
+  max_amount_income_multiple: 2.0
+  # Trocas legítimas de celular por cliente por ano.
+  device_changes_per_year: 0.6
+  # Fração de contas legítimas abertas durante o período simulado (contas novas não são só de laranjas).
+  recent_account_share: 0.03
+  # Ruído legítimo que se parece com fraude, para o modelo não ter um problema fácil demais:
+  # compras altas legítimas para destinatário novo (carro, sinal de imóvel, eletrônico)...
+  legit_large_purchase_per_customer_year: 0.4
+  large_purchase_multiplier: [5, 20]
+  # ...e troca legítima de celular seguida de um pagamento alto no mesmo dia.
+  device_change_then_payment_prob: 0.15
+  device_change_payment_multiplier: [3, 10]
+  # Teto desses eventos legítimos altos, em múltiplos da renda (o mesmo teto dos golpes).
+  large_event_max_income_multiple: 3.0
+
+fraud:
+  # Contas de passagem avulsas (recentes, fora de anéis) que recebem golpes individuais.
+  mule_pool_size: 300
+  # Valor máximo de um golpe, em múltiplos da renda mensal da vítima.
+  max_amount_income_multiple: 3.0
+  valor_alto_destino_novo:
+    events_per_day: 4.0
+    amount_multiplier: [5, 20]
+  sequencia_rapida:
+    events_per_day: 1.5
+    n_tx: [3, 8]
+    window_minutes: 20
+    amount_multiplier: [1.5, 5]
+  troca_dispositivo:
+    events_per_day: 1.5
+    amount_multiplier: [4, 15]
+    delay_minutes: [2, 180]
+  anel_laranja:
+    n_rings: 20
+    ring_size: [5, 15]
+    # Fração das contas do anel na primeira camada (recebem das vítimas); o resto agrega.
+    first_layer_share: 0.7
+    victims_per_ring: [15, 40]
+    active_days: [5, 20]
+    # Idade da conta do laranja quando o anel começa a operar.
+    account_age_days: [3, 45]
+    amount_multiplier: [3, 12]
+    forward_share: [0.80, 0.95]
+    forward_delay_minutes: [5, 240]
+  # Mudança de tática: a partir da data, golpes com valores menores e espalhados em mais
+  # transações e destinos. Fica no período de streaming para testar a detecção de deriva.
+  tactic_change:
+    enabled: true
+    date: 2026-08-01
+    amount_factor: 0.35
+    split_into: [2, 4]
+    spread_minutes: [10, 120]
+
+stream:
+  topic: pix.transactions
+  ground_truth_topic: sim.ground_truth
