@@ -25,7 +25,24 @@ def load_dataset(data_dir: Path = Path("data")) -> pd.DataFrame:
     feats = pd.read_parquet(data_dir / "features" / "features.parquet")
     truth = pd.read_parquet(data_dir / "sim" / "ground_truth.parquet")
     df = feats.merge(truth, on="transaction_id", how="left", validate="one_to_one")
-    return add_labels(df)
+    return apply_analyst_labels(add_labels(df), data_dir / "labels" / "analista.parquet")
+
+
+def apply_analyst_labels(df: pd.DataFrame, path: Path) -> pd.DataFrame:
+    """Fase 5: onde um analista decidiu o caso, vale a decisão dele, não o gabarito.
+
+    Na vida real o rótulo vem assim (analista, contestação do cliente), não de um gabarito.
+    O gabarito continua valendo para o resto, como os rótulos que chegam depois.
+    """
+    if not path.exists():
+        return df
+    labels = pd.read_parquet(path).set_index("transaction_id")["rotulo"]
+    hit = df["transaction_id"].isin(labels.index)
+    if hit.any():
+        df = df.copy()
+        df.loc[hit, "y"] = df.loc[hit, "transaction_id"].map(labels).astype("int8")
+    df.attrs["rotulos_analista"] = int(hit.sum())
+    return df
 
 
 def add_labels(df: pd.DataFrame) -> pd.DataFrame:

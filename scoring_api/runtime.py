@@ -18,5 +18,9 @@ def build_scorer() -> Scorer:
     model = load_model(cfg["modelo"], settings.mlflow_tracking_uri)
     MODEL_INFO.labels(model.versao, model.origem).set(1)
     store = OnlineFeatureStore(redis.Redis.from_url(settings.redis_url))
+    if not store.is_warm():
+        raise RuntimeError(
+            "O Redis não está aquecido (cadastro e histórico vazios): rode `make online-warm`."
+        )
     bands = Bands.from_config(cfg["faixas"], model.limiar)
     return Scorer(store, model, bands, cfg.get("shap_top", 3))

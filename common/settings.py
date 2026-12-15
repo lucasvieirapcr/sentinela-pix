@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +21,13 @@ class Settings(BaseSettings):
     redis_url: str = "redis://127.0.0.1:6379/0"
     stream_rate_tps: float = 50.0
     mlflow_tracking_uri: str = ""  # vazio: o treino roda sem registrar no MLflow
+
+    # Fase 5: IA generativa. Vazios: valem os padrões de ai/config.yaml.
+    llm_provider: str = ""
+    llm_model: str = ""
+    # Sem chave aqui, o SDK da Anthropic procura ANTHROPIC_API_KEY no ambiente ou o login
+    # feito com `ant auth login`.
+    anthropic_api_key: SecretStr | None = None
 
     @property
     def postgres_conninfo(self) -> str:

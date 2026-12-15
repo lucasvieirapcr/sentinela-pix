@@ -80,16 +80,11 @@ def save_to_postgres(rings: pd.DataFrame, marks: pd.DataFrame) -> None:
         conn.commit()
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Detecção de anéis no histórico.")
-    parser.add_argument("--data", type=Path, default=Path("data"))
-    parser.add_argument("--sem-banco", action="store_true")
-    parser.add_argument("--sem-redis", action="store_true")
-    args = parser.parse_args()
-
+def run(data: Path = Path("data"), banco: bool = True, redis_: bool = True) -> pd.DataFrame:
+    """Detecção no histórico inteiro, gravada no Parquet, no banco e no Redis."""
     started = time.perf_counter()
-    tx = pd.read_parquet(args.data / "bank" / "transactions.parquet")
-    accounts = pd.read_parquet(args.data / "bank" / "accounts.parquet")
+    tx = pd.read_parquet(data / "bank" / "transactions.parquet")
+    accounts = pd.read_parquet(data / "bank" / "accounts.parquet")
     first = (tx["ocorrida_em"].min() + pd.Timedelta(days=load_config()["janela_dias"])).date()
     last = (tx["ocorrida_em"].max() + pd.Timedelta(days=1)).date()
     marks = run_period(tx, accounts, str(first), str(last))
@@ -104,14 +99,24 @@ def main() -> None:
         f"{len(rings)} anéis e {len(marks)} contas marcadas entre {first} e {last} "
         f"-> {OUT / 'marcacoes.parquet'}"
     )
-    if not args.sem_banco:
+    if banco:
         save_to_postgres(rings, marks)
         print("Gravado em risk.rings e risk.ring_accounts.")
-    if not args.sem_redis:
+    if redis_:
         store = OnlineFeatureStore(redis.Redis.from_url(get_settings().redis_url))
         n = store.load_ring_marks(marks.set_index("conta")["marcada_em"])
         print(f"{n} contas publicadas no Redis (sp:anel).")
     print(f"Pronto em {time.perf_counter() - started:.0f} s.")
+    return marks
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Detecção de anéis no histórico.")
+    parser.add_argument("--data", type=Path, default=Path("data"))
+    parser.add_argument("--sem-banco", action="store_true")
+    parser.add_argument("--sem-redis", action="store_true")
+    args = parser.parse_args()
+    run(args.data, banco=not args.sem_banco, redis_=not args.sem_redis)
 
 
 if __name__ == "__main__":

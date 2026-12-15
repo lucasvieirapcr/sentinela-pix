@@ -11,7 +11,7 @@ PY = $(UV) run python
 CONFIG ?= simulator/config.yaml
 RATE ?= 50
 
-.PHONY: help install up down reset simulate generate load stream analyze features train eval model online-warm parity api api-4 score-stream load-test latency-report graph graph-eval graph-plot challenger promote promote-revert test lint format check
+.PHONY: help install up down reset simulate generate load stream analyze features train eval model online-warm parity api api-4 score-stream load-test latency-report graph graph-eval graph-plot challenger promote promote-revert cases cases-demo labels analyst-ui ai-eval routine-daily routine-weekly routines test lint format check
 
 help:
 	@echo "install   instala dependências (uv sync)"
@@ -36,6 +36,12 @@ help:
 	@echo "graph-plot  desenha um anel detectado (docs/img/fase4_anel.png)"
 	@echo "challenger  treina o desafiante (com destino_em_anel) e compara com o campeão"
 	@echo "promote   desafiante vira campeão (promote-revert volta o anterior)"
+	@echo "cases     abre os casos e prepara a fila (explicação, relato, tipo de golpe)"
+	@echo "cases-demo  igual a cases, e o analista simulado decide os casos abertos"
+	@echo "labels    exporta as decisões dos analistas como rótulos"
+	@echo "analyst-ui  tela do analista em http://localhost:8501"
+	@echo "ai-eval   avalia a IA: docs/fase5_ia.md e evals.results"
+	@echo "routines  agenda as rotinas diária e semanal (Prefect)"
 	@echo "test      roda os testes"
 	@echo "lint      ruff check + verificação de formato"
 
@@ -119,6 +125,30 @@ promote: .env
 
 promote-revert: .env
 	$(PY) -m model.promote --reverter
+
+cases: .env
+	$(PY) -m cases.run
+
+cases-demo: .env
+	$(PY) -m cases.run --analista-simulado
+
+labels: .env
+	$(PY) -m cases.labels
+
+analyst-ui: .env
+	PYTHONPATH=. $(UV) run streamlit run analyst_ui/app.py --server.address 127.0.0.1 --browser.gatherUsageStats false
+
+ai-eval: .env
+	$(PY) -m evals.ai_report
+
+routine-daily: .env
+	$(PY) -m flows.routines diaria
+
+routine-weekly: .env
+	$(PY) -m flows.routines semanal
+
+routines: .env
+	$(PY) -m flows.routines agendar
 
 test:
 	$(UV) run pytest

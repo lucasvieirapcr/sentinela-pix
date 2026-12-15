@@ -1,0 +1,27 @@
+# IA generativa para o analista (Fase 5). Provedor e modelo podem ser trocados no .env
+# (LLM_PROVIDER, LLM_MODEL); estes são os padrões.
+provedor: anthropic # anthropic | offline (offline: respostas fixas, sem chave e sem custo)
+modelo: claude-opus-5-5
+
+# Esforço de raciocínio por etapa. Classificar um relato curto não precisa de muito.
+esforco:
+  explicacao: medium
+  classificacao: low
+  med: low
+
+# Preço por milhão de tokens (US$), para a estimativa de custo em ops.llm_calls.
+precos:
+  claude-opus-5-5: { entrada: 4.0, saida: 20.0 }
+  claude-sonnet-5-5: { entrada: 2.0, saida: 10.0 }
+  claude-haiku-5-5: { entrada: 0.10, saida: 0.50 }
+  offline: { entrada: 0.0, saida: 0.0 }
+
+# Versões dos prompts em uso (arquivos em ai/prompts/).
+prompts:
+  explicacao: explicacao_v1
+  classificacao: classificacao_v1
+  med: med_v1
+
+# Se a explicação citar um número que não está nos dados do caso, pede de novo uma vez;
+# se falhar outra vez, usa a explicação padrão gerada sem o LLM.
+tentativas_explicacao: 2

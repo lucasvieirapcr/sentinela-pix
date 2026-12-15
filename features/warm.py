@@ -47,6 +47,7 @@ def warm(client: redis.Redis, tables: dict[str, pd.DataFrame], until=None) -> On
     marks = tables.get("marcacoes")
     if marks is not None:
         store.load_ring_marks(marks.set_index("conta")["marcada_em"])
+    store.mark_warm(n)
     print(f"Cadastro: {static:,} chaves. Histórico: {n:,} PIX até {tx['ocorrida_em'].max()}.")
     return store
 

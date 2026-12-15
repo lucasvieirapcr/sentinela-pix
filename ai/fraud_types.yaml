@@ -1,0 +1,27 @@
+# Taxonomia de golpes para classificar o relato do cliente. Descrições em nível geral, como
+# num material de prevenção. Os códigos batem com os tipos do simulador quando existe um.
+tipos:
+  falso_parente:
+    nome: Falso parente ou conhecido
+    descricao: Alguém se passa por parente ou amigo, diz que trocou de número e pede um PIX.
+  falsa_central:
+    nome: Falsa central do banco
+    descricao: >
+      Alguém se apresenta como funcionário do banco, fala em problema na conta e induz o
+      cliente a transferir para uma conta "segura".
+  falsa_venda:
+    nome: Compra ou venda falsa
+    descricao: O cliente paga por um produto ou serviço anunciado que nunca é entregue.
+  falso_investimento:
+    nome: Falso investimento
+    descricao: Promessa de retorno alto e rápido; o dinheiro vai para contas de terceiros.
+  conta_invadida:
+    nome: Conta ou aparelho invadido
+    descricao: >
+      O cliente não reconhece o PIX: alguém acessou a conta ou o aparelho dele e fez a
+      transferência.
+  nao_e_golpe:
+    nome: Não é golpe
+    descricao: >
+      O cliente reconhece o PIX (engano de valor, compra legítima, arrependimento, desacordo
+      comercial comum).

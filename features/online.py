@@ -224,6 +224,18 @@ class OnlineFeatureStore:
         self.r.hset(k("anel"), mapping={conta: int(t) for conta, t in ms.items()})
         return len(ms)
 
+    def mark_warm(self, n_pix: int) -> None:
+        """Marca que o cadastro e o histórico foram carregados (ver `is_warm`)."""
+        self.r.set(k("aquecido"), n_pix)
+
+    def is_warm(self) -> bool:
+        """Sem aquecimento, toda conta parece nova e o score sai errado sem dar erro.
+
+        Aconteceu na Fase 5: o Redis reiniciou sem persistência e o consumidor pontuou milhares
+        de PIX com o cadastro vazio. Agora a API e o consumidor recusam começar nesse estado.
+        """
+        return bool(self.r.exists(k("aquecido")))
+
     def clear(self) -> None:
         for key in self.r.scan_iter(match=PREFIX + "*", count=10_000):
             self.r.delete(key)

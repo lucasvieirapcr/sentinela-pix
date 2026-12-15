@@ -15,8 +15,8 @@ explicações geradas por IA e monitoramento em produção, tudo sobre um **banc
 | 2 | Features, linha de base com regras, LightGBM, curva de custo | ✅ concluída |
 | 3 | Score em tempo real (FastAPI + Redis + Kafka), p99 de 10 ms por PIX | ✅ concluída |
 | 4 | Grafo de contas laranja: 12 de 12 anéis no teste, 1 conta legítima marcada | ✅ concluída |
-| 5 | Fila do analista e IA generativa | ⏳ próxima |
-| 6 | Observabilidade, deriva, campeão × desafiante | — |
+| 5 | Fila do analista e IA generativa (Claude), com checagem de números | ✅ concluída |
+| 6 | Observabilidade, deriva, campeão × desafiante | ⏳ próxima |
 
 ## Como rodar
 
@@ -39,6 +39,10 @@ make graph         # detecta anéis no histórico -> risk.rings, Redis e data/gr
 make graph-eval    # avalia a detecção no ano inteiro: docs/fase4_grafo.md
 make challenger    # treina o desafiante (com a feature do grafo) e compara: docs/fase4_desafiante.md
 make promote       # desafiante vira campeão (make promote-revert volta o anterior)
+make cases         # abre os casos e prepara a fila (make cases-demo: analista simulado decide)
+make analyst-ui    # tela do analista em http://localhost:8501
+make ai-eval       # avalia a IA: docs/fase5_ia.md
+make routines      # agenda as rotinas diária e semanal (Prefect)
 make test       # testes
 make lint       # ruff
 ```
@@ -53,6 +57,7 @@ make lint       # ruff
 | MLflow | http://localhost:5000 (treinos e o modelo `sentinela-pix-risco`, alias `campeao`) |
 | API de score | http://127.0.0.1:8000/docs (`POST /score`, `/health`, `/metrics`) |
 | Prometheus | http://127.0.0.1:9090 (métricas da API e do consumidor) |
+| Tela do analista | http://localhost:8501 (`make analyst-ui`) |
 
 Para ver as mensagens chegando: abra o Console em http://localhost:8080 → *Topics* →
 `pix.transactions`, ou rode
@@ -393,7 +398,95 @@ troca é feita com `make promote`. Detalhes em [docs/fase4_desafiante.md](docs/f
   modelo da Fase 2, que já reconhece a maior parte dessas fraudes pelo comportamento do PIX.
 - A marcação não bloqueia nada sozinha: vira uma feature do modelo e, na Fase 5, um alerta para
   o analista.
-- O agendamento diário (Prefect) fica para a Fase 5; hoje a detecção roda com `make graph`.
+- O agendamento diário entrou na Fase 5 (`make routines`).
+
+## Fase 5: fila do analista e IA generativa
+
+Todo PIX que o score não aprova vira um caso numa fila. O analista vê o caso já explicado, com
+o relato do cliente classificado, decide, e a decisão volta para o treino como rótulo.
+
+### Como funciona
+
+1. **Fila** (`risk.cases`): prioridade = perda esperada = score × valor, dobrada se a conta
+   destino está num anel detectado. Um PIX de R$ 5 mil com 60% de risco vem antes de um de
+   R$ 200 com 90%.
+2. **Explicação** pelo Claude (`claude-opus-5-5`, saída estruturada validada com Pydantic). O
+   prompt recebe uma lista de fatos já formatados (score, as 3 maiores contribuições SHAP e o
+   contexto do PIX) e só pode citar números dessa lista.
+3. **Checagem de números**: o sistema extrai cada número do texto e confere com os fatos. Se
+   algum não estiver lá, pede de novo; se falhar outra vez, usa um texto padrão montado sem
+   LLM. O analista vê a origem do texto.
+4. **Relato do cliente** classificado numa taxonomia de 6 tipos (`ai/fraud_types.yaml`). O
+   relato é tratado como dado: o prompt manda ignorar instruções dentro dele.
+5. **Rascunho do MED** quando o analista confirma fraude, sempre com a marca "RASCUNHO –
+   revisão humana obrigatória".
+6. **Rótulos**: a decisão do analista substitui o gabarito no treino (`model/dataset.py`).
+7. **Rotinas** (Prefect 3): diária às 03:00 (anéis, fila, rótulos) e semanal às segundas
+   (features, retreino do desafiante, comparação). Nenhuma rotina promove modelo.
+
+Toda chamada ao LLM vai para `ops.llm_calls` (tokens, custo estimado, latência, erro de
+formato). Com `LLM_PROVIDER=offline`, tudo roda sem chave e sem custo, com respostas fixas: é o
+modo dos testes e a linha de base das avaliações.
+
+### Resultados (provedor offline)
+
+Medido com `LLM_PROVIDER=offline`, porque ainda não há chave da Anthropic no `.env`. Os
+números com o Claude entram em [docs/fase5_ia.md](docs/fase5_ia.md) ao rodar `make ai-eval`
+com a chave.
+
+| | Resultado |
+|---|---|
+| PIX do 2º semestre pontuados pelo stream | 140.000 |
+| Casos abertos na fila | 241 |
+| Chamadas registradas em `ops.llm_calls` | 770, nenhuma falha |
+| Classificação por palavras-chave (linha de base, 120 relatos) | 75% de acerto |
+| Pior tipo da linha de base | compra ou venda falsa, 50% |
+
+Concordância com o analista (simulado, 95% de acerto), por decisão do modelo:
+
+| Decisão do modelo | Confirmados como fraude |
+|---|---|
+| bloquear | 89% |
+| segurar | 55% |
+| confirmar | 14% |
+
+A faixa "confirmar" pede confirmação ao cliente e acerta pouco: 86% desses casos eram
+legítimos. É o preço de não bloquear direto, e é o próximo ajuste de limiar a medir.
+
+### Decisões técnicas
+
+- **Os números vêm do sistema, o texto vem do LLM.** A explicação é o ponto mais arriscado:
+  um valor errado leva o analista a decidir errado. Por isso o LLM não calcula nada e o texto
+  só passa se todos os números baterem.
+- **Plano B sem LLM em todas as tarefas.** Se a API cair, recusar ou devolver formato
+  inválido, a fila continua andando com texto padrão e classificação por palavras-chave.
+- **Recusa por política**: as chamadas usam o fallback do servidor da Anthropic
+  (`fallbacks="default"`), que tenta de novo num modelo de reserva na mesma chamada.
+- **Prompts versionados** em `ai/prompts/` (`explicacao_v1`...). A versão vai junto em cada
+  linha de `ops.llm_calls`, para comparar custo e qualidade entre versões.
+- **Langfuse fica para a Fase 6.** A versão atual pede ClickHouse e armazenamento de objetos;
+  por enquanto `ops.llm_calls` cobre custo, tokens, latência e erros.
+
+### Um problema que esta fase encontrou
+
+O Redis do Docker não tinha persistência. Depois de um reinício, ele voltou vazio e o
+consumidor pontuou milhares de PIX com o cadastro em branco: toda conta parecia nova, e quase
+tudo caiu em "confirmar", sem nenhum erro. Corrigido de dois jeitos: o Redis agora grava em
+disco (volume + `appendonly`), e a API e o consumidor se recusam a começar se o Redis não
+estiver aquecido (`sp:aquecido`).
+
+### Limitações conhecidas (Fase 5)
+
+- Os relatos e o analista que decide em `make cases-demo` são simulados a partir do gabarito,
+  para a fila ter volume. Ficam marcados (`analista_simulado`) e não entram em nenhuma métrica
+  do modelo.
+- Os casos são de julho em diante, e o treino usa o 1º semestre. Por isso os rótulos dos
+  analistas ainda não mudam o modelo: entram quando a janela de treino avançar. Hoje eles
+  servem para medir a concordância analista × modelo.
+- A classificação é avaliada em relatos sintéticos curtos, escritos para o teste. Relatos
+  reais são mais longos e confusos.
+- O agendamento usa o servidor temporário do Prefect: para rodar sem parar, seria preciso um
+  servidor Prefect próprio.
 
 ## Estrutura
 
@@ -409,11 +502,14 @@ evals/            avaliação do modelo e relatório de latência
 infra/postgres/   schemas e tabelas (executados na criação do volume)
 observability/    Prometheus e provisionamento do Grafana
 graph/            detecção de anéis no grafo, avaliação contra o gabarito e figura
+ai/               cliente do LLM, prompts versionados, taxonomia de golpes e checagem de números
+cases/            fila de casos, rótulos dos analistas e o "mundo de fora" simulado
+analyst_ui/       tela do analista (Streamlit)
+flows/            rotinas agendadas (Prefect)
 tests/            pytest
 docs/             análises e imagens
 ```
 
-As pastas das próximas fases (`ai/`...) entram quando cada fase começar.
 
 ## Solução de problemas
 
