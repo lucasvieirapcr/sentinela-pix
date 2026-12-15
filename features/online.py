@@ -12,6 +12,7 @@ Estado no Redis (prefixo `sp:`), por conta:
 - `d:{conta}:rx`   PIX recebidos nas últimas 24 h (ZSET)
 - `d:{conta}:snd`  último PIX de cada pagador nas últimas 24 h (ZSET)
 Cadastro (estático): `acc:{conta}`, `chave:{chave}`, `disp:{dispositivo}`.
+Anéis (Fase 4): `anel` (HASH conta -> instante em ms em que a detecção diária a marcou).
 
 Cada PIX custa duas idas ao Redis: uma leitura (pipeline) e uma escrita (pipeline).
 """
@@ -211,6 +212,18 @@ class OnlineFeatureStore:
         pipe.execute()
         return len(df)
 
+    def load_ring_marks(self, marks: pd.Series) -> int:
+        """Contas marcadas pela detecção de anéis (conta -> instante da marcação).
+
+        Guardar o instante, e não só a conta, faz a feature valer apenas para PIX posteriores
+        à marcação, igual ao treino.
+        """
+        if marks.empty:
+            return 0
+        ms = marks.dt.tz_convert("UTC").astype("datetime64[ms, UTC]").astype("int64")
+        self.r.hset(k("anel"), mapping={conta: int(t) for conta, t in ms.items()})
+        return len(ms)
+
     def clear(self) -> None:
         for key in self.r.scan_iter(match=PREFIX + "*", count=10_000):
             self.r.delete(key)
@@ -243,6 +256,7 @@ class OnlineFeatureStore:
         p.zrangebyscore(k("d", tx.conta_destino, "rx"), f"({t - KEEP_DEST_MS}", t)
         p.zcount(k("d", tx.conta_destino, "snd"), f"({t - KEEP_DEST_MS}", t)
         p.zscore(k("d", tx.conta_destino, "snd"), tx.conta_origem)
+        p.hget(k("anel"), tx.conta_destino)
         if claim:
             p.set(k("visto", tx.id), 1, nx=True, ex=SEEN_TTL_S)
         results = p.execute()
@@ -259,6 +273,7 @@ class OnlineFeatureStore:
             received,
             senders,
             sender_last,
+            ring_mark,
         ) = results
 
         t_us = t * 1000
@@ -297,6 +312,7 @@ class OnlineFeatureStore:
         feats["valor_recebido_destino_24h"] = total_rx + valor
         already = sender_last is not None and sender_last > t - KEEP_DEST_MS
         feats["remetentes_distintos_destino_24h"] = int(senders) + (0 if already else 1)
+        feats["destino_em_anel"] = 1 if ring_mark is not None and int(ring_mark) <= t else 0
         return {name: feats[name] for name in FEATURE_COLUMNS}, is_new
 
     def update(self, tx: Tx) -> None:

@@ -33,6 +33,8 @@ FEATURES: dict[str, str] = {
     "n_recebidos_destino_24h": "PIX que a conta destino recebeu nas últimas 24 h, com este",
     "valor_recebido_destino_24h": "soma em R$ desses PIX",
     "remetentes_distintos_destino_24h": "pagadores distintos da conta destino nas últimas 24 h",
+    # Fase 4: vem da detecção diária de anéis (graph/). Só vale a marcação feita antes do PIX.
+    "destino_em_anel": "1 se a conta destino já tinha sido marcada como parte de um anel",
 }
 
 FEATURE_COLUMNS: list[str] = list(FEATURES)

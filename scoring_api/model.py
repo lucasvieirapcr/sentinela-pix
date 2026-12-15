@@ -25,16 +25,19 @@ class LoadedModel:
     origem: str  # "mlflow" ou "local"
 
     def __post_init__(self) -> None:
-        names = self.booster.feature_name()
-        if names != FEATURE_COLUMNS:
-            raise ValueError(f"O modelo espera outras features: {names}")
+        # As features vêm do próprio modelo: a versão 2 usa 24, a 3 (Fase 4) usa 25. O cálculo
+        # em tempo real produz todas; cada modelo pega as suas, na ordem do treino.
+        self.features: list[str] = self.booster.feature_name()
+        unknown = set(self.features) - set(FEATURE_COLUMNS)
+        if unknown:
+            raise ValueError(f"O modelo espera features que não existem: {sorted(unknown)}")
         # Códigos das categorias na ordem em que o treino viu (salvos dentro do modelo)
         self._perfil_codes = {p: float(i) for i, p in enumerate(self.booster.pandas_categorical[0])}
-        self._perfil_idx = FEATURE_COLUMNS.index("perfil")
+        self._perfil_idx = self.features.index("perfil")
 
     def to_row(self, feats: dict) -> np.ndarray:
-        row = np.empty((1, len(FEATURE_COLUMNS)), dtype=np.float64)
-        for i, name in enumerate(FEATURE_COLUMNS):
+        row = np.empty((1, len(self.features)), dtype=np.float64)
+        for i, name in enumerate(self.features):
             value = feats[name]
             if i == self._perfil_idx:
                 row[0, i] = self._perfil_codes.get(value, math.nan)
@@ -52,12 +55,12 @@ class LoadedModel:
         order = np.argsort(-np.abs(contrib))[:n]
         out = []
         for i in order:
-            value = feats[FEATURE_COLUMNS[i]]
+            value = feats[self.features[i]]
             if isinstance(value, float) and math.isnan(value):
                 value = None
             out.append(
                 {
-                    "feature": FEATURE_COLUMNS[i],
+                    "feature": self.features[i],
                     "valor": value,
                     "contribuicao": round(float(contrib[i]), 4),
                 }

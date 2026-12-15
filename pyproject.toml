@@ -11,6 +11,7 @@ dependencies = [
     "lightgbm>=4.5",
     "matplotlib>=3.9",
     "mlflow-skinny>=2.19,<3",
+    "networkx>=3.4",
     "numpy>=2.1",
     "pandas>=2.2",
     "prometheus-client>=0.21",

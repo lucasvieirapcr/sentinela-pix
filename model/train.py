@@ -54,7 +54,9 @@ def train_model(train: pd.DataFrame, valid: pd.DataFrame, cfg: dict[str, Any]) -
     )
 
 
-def log_to_mlflow(model_path: Path, meta: dict[str, Any], cfg: dict[str, Any]) -> str | None:
+def log_to_mlflow(
+    model_path: Path, meta: dict[str, Any], cfg: dict[str, Any], alias: str
+) -> str | None:
     """Registra parâmetros, métricas e o modelo. Devolve a versão registrada ou None."""
     from common.settings import get_settings
 
@@ -76,7 +78,7 @@ def log_to_mlflow(model_path: Path, meta: dict[str, Any], cfg: dict[str, Any]) -
         mlflow.log_metrics({f"validacao_{k}": v for k, v in meta["validacao"].items()})
         mlflow.log_metrics({"limiar": meta["limiar"], "melhor_iteracao": meta["melhor_iteracao"]})
         mlflow.log_artifact(str(model_path))
-        mlflow.log_artifact(str(MODEL_DIR / "meta.json"))
+        mlflow.log_artifact(str(model_path.parent / "meta.json"))
         booster = lgb.Booster(model_file=str(model_path))
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -89,19 +91,28 @@ def log_to_mlflow(model_path: Path, meta: dict[str, Any], cfg: dict[str, Any]) -
             )
         version = str(info.registered_model_version)
         MlflowClient().set_registered_model_alias(
-            cfg["mlflow"]["modelo_registrado"], cfg["mlflow"]["alias"], version
+            cfg["mlflow"]["modelo_registrado"], alias, version
         )
-        print(
-            f"MLflow: run {run.info.run_id}, modelo versão {version} "
-            f"com alias '{cfg['mlflow']['alias']}'"
-        )
+        print(f"MLflow: run {run.info.run_id}, modelo versão {version} com alias '{alias}'")
         return version
+
+
+def cfg_alias() -> str:
+    return load_config()["mlflow"]["alias"]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Treina o modelo de risco.")
     parser.add_argument("--sem-mlflow", action="store_true", help="não registra no MLflow")
+    parser.add_argument(
+        "--desafiante",
+        action="store_true",
+        help="grava em data/model/desafiante e registra com o alias 'desafiante', sem mexer "
+        "no campeão (a troca é uma decisão separada)",
+    )
     args = parser.parse_args()
+    model_dir = MODEL_DIR / "desafiante" if args.desafiante else MODEL_DIR
+    alias = "desafiante" if args.desafiante else cfg_alias()
 
     started = time.perf_counter()
     cfg = load_config()
@@ -130,8 +141,8 @@ def main() -> None:
     )
     val_metrics["pr_auc"] = pr_auc(split.validacao["y"], val_score)
 
-    MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    model_path = MODEL_DIR / "modelo.txt"
+    model_dir.mkdir(parents=True, exist_ok=True)
+    model_path = model_dir / "modelo.txt"
     model.save_model(str(model_path), num_iteration=model.best_iteration)
     meta = {
         "treinado_em": time.strftime("%Y%m%d-%H%M%S"),
@@ -141,7 +152,7 @@ def main() -> None:
         "features": FEATURE_COLUMNS,
         "validacao": {k: round(float(v), 6) for k, v in val_metrics.items()},
     }
-    (MODEL_DIR / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), "utf-8")
+    (model_dir / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), "utf-8")
     pd.concat(
         [
             pd.DataFrame(
@@ -159,7 +170,7 @@ def main() -> None:
                 }
             ),
         ]
-    ).to_parquet(MODEL_DIR / "predicoes.parquet", index=False)
+    ).to_parquet(model_dir / "predicoes.parquet", index=False)
 
     print(
         f"Melhor iteração {model.best_iteration}, PR-AUC validação {val_metrics['pr_auc']:.3f}, "
@@ -167,10 +178,10 @@ def main() -> None:
     )
     if not args.sem_mlflow:
         try:
-            meta["versao_mlflow"] = log_to_mlflow(model_path, meta, cfg)
+            meta["versao_mlflow"] = log_to_mlflow(model_path, meta, cfg, alias)
         except Exception as exc:  # o treino vale mesmo se o MLflow estiver fora do ar
             print(f"Aviso: não consegui registrar no MLflow ({exc.__class__.__name__}: {exc}).")
-        (MODEL_DIR / "meta.json").write_text(
+        (model_dir / "meta.json").write_text(
             json.dumps(meta, indent=2, ensure_ascii=False), "utf-8"
         )
     print(f"Pronto em {time.perf_counter() - started:.0f} s.")

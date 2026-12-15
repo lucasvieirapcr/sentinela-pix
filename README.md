@@ -14,8 +14,8 @@ explicações geradas por IA e monitoramento em produção, tudo sobre um **banc
 | 1 | Simulador de banco e streaming | ✅ concluída |
 | 2 | Features, linha de base com regras, LightGBM, curva de custo | ✅ concluída |
 | 3 | Score em tempo real (FastAPI + Redis + Kafka), p99 de 10 ms por PIX | ✅ concluída |
-| 4 | Grafo de contas laranja | ⏳ próxima |
-| 5 | Fila do analista e IA generativa | — |
+| 4 | Grafo de contas laranja: 12 de 12 anéis no teste, 1 conta legítima marcada | ✅ concluída |
+| 5 | Fila do analista e IA generativa | ⏳ próxima |
 | 6 | Observabilidade, deriva, campeão × desafiante | — |
 
 ## Como rodar
@@ -35,6 +35,10 @@ make api           # API de score em http://127.0.0.1:8000 (make api-4: 4 proces
 make score-stream  # consumidor: pix.transactions -> score -> pix.decisions + Postgres
 make load-test     # teste de carga com Locust (com a API no ar)
 make latency-report  # docs/fase3_latencia.md
+make graph         # detecta anéis no histórico -> risk.rings, Redis e data/graph/
+make graph-eval    # avalia a detecção no ano inteiro: docs/fase4_grafo.md
+make challenger    # treina o desafiante (com a feature do grafo) e compara: docs/fase4_desafiante.md
+make promote       # desafiante vira campeão (make promote-revert volta o anterior)
 make test       # testes
 make lint       # ruff
 ```
@@ -307,6 +311,90 @@ Depois disso: 143 PIX/s com 1 usuário e 6 ms de mediana.
 - Se um PIX for reprocessado depois de uma queda, o score é recalculado com o estado que já o
   inclui (o banco mantém o primeiro score gravado).
 
+## Fase 4: grafo de contas laranja
+
+Um golpe com contas laranja não aparece num PIX isolado: aparece no desenho do dinheiro. Várias
+pessoas sem relação entre si pagam contas abertas há pouco tempo, que repassam quase tudo em
+poucas horas para as mesmas contas agregadoras. A Fase 4 procura esse desenho no grafo de
+transferências, uma vez por dia, e devolve o resultado ao modelo como uma feature nova.
+
+![Anel detectado](docs/img/fase4_anel.png)
+
+### Resultados
+
+Os parâmetros foram escolhidos olhando só o 1º semestre (o histórico). O 2º semestre, com 12
+dos 20 anéis, foi gerado pelo mesmo simulador e ficou como teste.
+
+| | 1º semestre (escolha) | 2º semestre (teste) |
+|---|---|---|
+| Anéis encontrados | 9 de 9 | 12 de 12 |
+| Contas de anel marcadas | 77 de 81 | 114 de 114 |
+| Contas legítimas marcadas | 0 | 1 |
+| Laranjas avulsas marcadas por engano | 0 | 0 |
+| Atraso mediano até a 1ª marcação | 52 h | 14 h |
+| PIX de vítimas que chegaram a uma conta já marcada | 124 de 206 | 592 de 797 |
+
+Relatório completo em [docs/fase4_grafo.md](docs/fase4_grafo.md).
+
+### O modelo com a feature nova (desafiante)
+
+Mesmo teste da Fase 2 (junho, 528 mil PIX, 496 fraudes, 94 delas de anel). Cada modelo usa o
+próprio limiar, escolhido na validação.
+
+| | Campeão (v2, 24 features) | Desafiante (v4, 25 features) |
+|---|---|---|
+| PR-AUC | 0,904 | 0,918 |
+| Fraudes pegas | 477 | 481 |
+| Fraudes de anel pegas | 92 de 94 | 94 de 94 |
+| Prejuízo que passou | R$ 19.673 | R$ 7.298 |
+| Falsos positivos | 272 | 361 |
+
+O desafiante deixa passar R$ 12 mil a menos em fraudes e gera 89 alertas falsos a mais (cerca
+de R$ 1,3 mil de atrito, ao custo de R$ 15 cada). O alias `campeao` continua na versão 2: a
+troca é feita com `make promote`. Detalhes em [docs/fase4_desafiante.md](docs/fase4_desafiante.md).
+
+### Como funciona
+
+1. **Janela de 7 dias, sem olhar o futuro.** A detecção do dia D roda à meia-noite e só vê PIX
+   anteriores a D. Um teste confere que PIX posteriores não mudam nada.
+2. **Contas candidatas**: abertas há até 90 dias, que receberam de pagadores novos e
+   repassaram pelo menos metade desse valor em até 4 horas.
+3. **Grafo** (NetworkX): cada repasse rápido vira uma aresta, com peso igual ao valor. Contas
+   com mais de 30 pagadores na janela (lojas, empresas) ficam de fora.
+4. **Comunidades** com Louvain (seed fixa). Vira anel a comunidade com pelo menos 2 candidatas
+   que repassam para as mesmas agregadoras e pelo menos 4 contas no total.
+5. **Saída**: `risk.rings` e `risk.ring_accounts` no Postgres, o hash `sp:anel` no Redis e
+   `data/graph/marcacoes.parquet` para o treino.
+6. **Feature `destino_em_anel`**: 1 se a conta destino foi marcada antes do PIX. No treino e no
+   Redis ela guarda o instante da marcação, então dá o mesmo valor nos dois lados (paridade
+   conferida nas 25 features, em 20 mil PIX de um dia com anel ativo).
+
+### Decisões técnicas
+
+- **Regra simples antes do Louvain.** O Louvain sozinho no grafo inteiro acha milhares de
+  comunidades normais (família, trabalho). O filtro de contas candidatas reduz o grafo a algumas
+  dezenas de nós por dia, e o Louvain só separa um anel do outro.
+- **Resolução 0,5 no Louvain.** Com o valor padrão, um anel pequeno e todo ligado (4 laranjas
+  pagando 2 agregadoras) era partido em dois pedaços de 3 contas, abaixo do mínimo. O teste com
+  anel plantado pegou isso.
+- **Mínimo de 4 contas por anel.** Com 3, apareciam 7 "anéis" falsos no 1º semestre (21 contas
+  legítimas) e nenhum anel verdadeiro a mais.
+- **Campeão e desafiante separados.** O retreino com a feature nova é registrado no MLflow com
+  o alias `desafiante`. A troca do `campeao` é um comando separado (`make promote`), com volta
+  (`make promote-revert`). A API aceita os dois modelos: cada um usa as features que conhece.
+- **O 2º semestre foi gerado em lote** (`data/graph/segundo_semestre.parquet`) com o mesmo
+  simulador do streaming. Sem isso só 9 dos 20 anéis estariam no histórico.
+
+### Limitações conhecidas (Fase 4)
+
+- O gabarito vem do mesmo simulador que gera os anéis, e os anéis simulados seguem um molde só.
+  Num banco real os anéis mudam de forma, e os parâmetros precisariam de revisão constante.
+- A detecção é diária: o primeiro dia de um anel passa sem marcação. Esse começo fica com o
+  modelo da Fase 2, que já reconhece a maior parte dessas fraudes pelo comportamento do PIX.
+- A marcação não bloqueia nada sozinha: vira uma feature do modelo e, na Fase 5, um alerta para
+  o analista.
+- O agendamento diário (Prefect) fica para a Fase 5; hoje a detecção roda com `make graph`.
+
 ## Estrutura
 
 ```
@@ -320,11 +408,12 @@ model/            regras de base, treino, métricas e curva de custo
 evals/            avaliação do modelo e relatório de latência
 infra/postgres/   schemas e tabelas (executados na criação do volume)
 observability/    Prometheus e provisionamento do Grafana
+graph/            detecção de anéis no grafo, avaliação contra o gabarito e figura
 tests/            pytest
 docs/             análises e imagens
 ```
 
-As pastas das próximas fases (`graph/`, `ai/`...) entram quando cada fase começar.
+As pastas das próximas fases (`ai/`...) entram quando cada fase começar.
 
 ## Solução de problemas
 

@@ -77,12 +77,25 @@ def distinct_senders(dest: np.ndarray, origin: np.ndarray, t_ms: np.ndarray, wid
     return out
 
 
+def ring_flag(t: pd.Series, dest: pd.Series, ring_marks: pd.Series | None) -> np.ndarray:
+    """1 se a conta destino foi marcada como parte de um anel antes do PIX (Fase 4).
+
+    `ring_marks`: conta -> instante em que a detecção diária a marcou. Sem marcações
+    (detecção ainda não rodada), a feature fica zerada.
+    """
+    if ring_marks is None or ring_marks.empty:
+        return np.zeros(len(t), dtype=np.int8)
+    marked_at = dest.map(ring_marks)
+    return (marked_at.notna() & (marked_at <= t)).to_numpy().astype(np.int8)
+
+
 def build_features(
     tx: pd.DataFrame,
     accounts: pd.DataFrame,
     customers: pd.DataFrame,
     devices: pd.DataFrame,
     pix_keys: pd.DataFrame,
+    ring_marks: pd.Series | None = None,
 ) -> pd.DataFrame:
     """Uma linha por transação, com as colunas de `FEATURE_COLUMNS` e as chaves para junção."""
     df = tx.sort_values(["ocorrida_em", "id"], kind="stable").reset_index(drop=True)
@@ -161,6 +174,8 @@ def build_features(
         dest_code, origin_code.astype(np.int64), t_ms, DAY_MS
     )
 
+    out["destino_em_anel"] = ring_flag(t, df["conta_destino"], ring_marks)
+
     for col in ("n_pix_5min", "n_pix_1h", "n_pix_24h", "n_pix_30d", "n_recebidos_destino_24h"):
         out[col] = out[col].astype(np.int64)
     return out[["transaction_id", "ocorrida_em", *FEATURE_COLUMNS]]
@@ -173,12 +188,19 @@ def main() -> None:
 
     started = time.perf_counter()
     bank = args.data / "bank"
+    marks_path = args.data / "graph" / "marcacoes.parquet"
+    if marks_path.exists():
+        marks = pd.read_parquet(marks_path).set_index("conta")["marcada_em"]
+    else:
+        marks = None
+        print("Sem data/graph/marcacoes.parquet (rode make graph): destino_em_anel fica zerada.")
     feats = build_features(
         pd.read_parquet(bank / "transactions.parquet"),
         pd.read_parquet(bank / "accounts.parquet"),
         pd.read_parquet(bank / "customers.parquet"),
         pd.read_parquet(bank / "devices.parquet"),
         pd.read_parquet(bank / "pix_keys.parquet"),
+        marks,
     )
     target = args.data / "features" / "features.parquet"
     target.parent.mkdir(parents=True, exist_ok=True)

@@ -11,7 +11,7 @@ PY = $(UV) run python
 CONFIG ?= simulator/config.yaml
 RATE ?= 50
 
-.PHONY: help install up down reset simulate generate load stream analyze features train eval model online-warm parity api api-4 score-stream load-test latency-report test lint format check
+.PHONY: help install up down reset simulate generate load stream analyze features train eval model online-warm parity api api-4 score-stream load-test latency-report graph graph-eval graph-plot challenger promote promote-revert test lint format check
 
 help:
 	@echo "install   instala dependências (uv sync)"
@@ -31,6 +31,11 @@ help:
 	@echo "score-stream  consumidor: pix.transactions -> score -> pix.decisions + Postgres"
 	@echo "load-test teste de carga da API com Locust (API no ar)"
 	@echo "latency-report  gera docs/fase3_latencia.md"
+	@echo "graph     detecta anéis no histórico -> risk.rings, Redis e data/graph/"
+	@echo "graph-eval  avalia a detecção no ano inteiro: docs/fase4_grafo.md"
+	@echo "graph-plot  desenha um anel detectado (docs/img/fase4_anel.png)"
+	@echo "challenger  treina o desafiante (com destino_em_anel) e compara com o campeão"
+	@echo "promote   desafiante vira campeão (promote-revert volta o anterior)"
 	@echo "test      roda os testes"
 	@echo "lint      ruff check + verificação de formato"
 
@@ -94,6 +99,26 @@ load-test:
 
 latency-report: .env
 	$(PY) -m evals.latency_report
+
+graph: .env
+	$(PY) -m graph.run
+
+graph-eval:
+	$(PY) -m graph.evaluate
+
+graph-plot:
+	$(PY) -m graph.plot
+
+challenger: .env
+	$(PY) -m features.historical
+	$(PY) -m model.train --desafiante
+	$(PY) -m evals.challenger
+
+promote: .env
+	$(PY) -m model.promote
+
+promote-revert: .env
+	$(PY) -m model.promote --reverter
 
 test:
 	$(UV) run pytest

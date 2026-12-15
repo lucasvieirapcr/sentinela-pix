@@ -27,7 +27,11 @@ PARITY_DB = 1  # banco separado do Redis: a conferência não mexe no estado de 
 def _load_bank(data: Path) -> dict[str, pd.DataFrame]:
     bank = data / "bank"
     names = ("transactions", "accounts", "customers", "devices", "pix_keys")
-    return {n: pd.read_parquet(bank / f"{n}.parquet") for n in names}
+    tables = {n: pd.read_parquet(bank / f"{n}.parquet") for n in names}
+    marks = data / "graph" / "marcacoes.parquet"
+    if marks.exists():  # Fase 4: contas marcadas pela detecção de anéis
+        tables["marcacoes"] = pd.read_parquet(marks)
+    return tables
 
 
 def warm(client: redis.Redis, tables: dict[str, pd.DataFrame], until=None) -> OnlineFeatureStore:
@@ -40,6 +44,9 @@ def warm(client: redis.Redis, tables: dict[str, pd.DataFrame], until=None) -> On
     if until is not None:
         tx = tx[tx["ocorrida_em"] < until]
     n = store.warm(tx)
+    marks = tables.get("marcacoes")
+    if marks is not None:
+        store.load_ring_marks(marks.set_index("conta")["marcada_em"])
     print(f"Cadastro: {static:,} chaves. Histórico: {n:,} PIX até {tx['ocorrida_em'].max()}.")
     return store
 

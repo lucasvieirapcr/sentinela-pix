@@ -1,0 +1,23 @@
+# Detecção de anéis de contas laranja (Fase 4). Roda uma vez por dia, como um processo
+# noturno: a detecção do dia D só usa PIX anteriores a D (00:00).
+seed: 42
+
+janela_dias: 7 # quanto do passado recente entra no grafo
+
+candidata:
+  # Conta que recebe de pagadores novos e repassa rápido o que entrou
+  idade_max_dias: 90 # conta aberta há pouco tempo
+  repasse_horas: 4 # saída até 4 h depois de uma entrada de pagador novo
+  frac_repasse_min: 0.5 # repassou pelo menos metade do que recebeu de pagadores novos
+
+anel:
+  min_candidatas: 2 # pelo menos duas contas candidatas na mesma comunidade
+  # Escolhido só com o 1º semestre: com 3, apareciam 7 "anéis" falsos de 3 contas (21 contas
+  # legítimas) e nenhum anel verdadeiro a menos com 4. O 2º semestre ficou para o teste.
+  min_contas: 4
+  # Louvain com resolução 1 parte um anel pequeno e todo ligado (4 laranjas x 2 agregadoras)
+  # em dois pedaços de 3 contas. Com 0,5 ele fica inteiro (ver tests/test_graph.py).
+  resolucao: 0.5
+  # Conta que recebe os repasses (agregadora). Conta muito popular (loja, empresa) não conta:
+  # dois clientes pagando a mesma loja não formam um anel.
+  agregadora_max_pagadores: 30
