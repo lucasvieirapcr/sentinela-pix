@@ -11,7 +11,7 @@ PY = $(UV) run python
 CONFIG ?= simulator/config.yaml
 RATE ?= 50
 
-.PHONY: help install up down reset simulate generate load stream analyze test lint format check
+.PHONY: help install up down reset simulate generate load stream analyze features train eval model test lint format check
 
 help:
 	@echo "install   instala dependências (uv sync)"
@@ -21,6 +21,10 @@ help:
 	@echo "simulate  gera o histórico (Parquet) e carrega no Postgres"
 	@echo "stream    publica transações em pix.transactions (RATE=50 por segundo)"
 	@echo "analyze   gera a análise dos dados simulados em docs/"
+	@echo "features  calcula as features históricas (data/features/)"
+	@echo "train     treina o LightGBM, escolhe o limiar e registra no MLflow"
+	@echo "eval      avalia no teste: docs/fase2_avaliacao.md e evals.results"
+	@echo "model     features + train + eval"
 	@echo "test      roda os testes"
 	@echo "lint      ruff check + verificação de formato"
 
@@ -52,6 +56,17 @@ stream: .env
 
 analyze:
 	$(PY) -m simulator.analysis
+
+features:
+	$(PY) -m features.historical
+
+train: .env
+	$(PY) -m model.train
+
+eval: .env
+	$(PY) -m evals.model_report
+
+model: features train eval
 
 test:
 	$(UV) run pytest

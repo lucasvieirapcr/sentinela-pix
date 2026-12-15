@@ -1,0 +1,32 @@
+# Configuração do treino da Fase 2. Seeds fixas: o resultado é reproduzível.
+seed: 42
+
+# Validação temporal: o modelo aprende com o passado e é medido no futuro.
+split:
+  aquecimento_ate: "2026-02-01" # janeiro só alimenta o histórico das features
+  treino_ate: "2026-05-01" # fevereiro a abril
+  validacao_ate: "2026-06-01" # maio: parada antecipada e escolha do limiar
+  # junho: teste, olhado uma única vez no fim
+
+custo:
+  # Quanto custa segurar um PIX legítimo: atendimento, atrito e risco de o cliente desistir.
+  atrito_por_falso_positivo: 15.0
+  sensibilidade: [5.0, 15.0, 50.0]
+
+lightgbm:
+  objective: binary
+  learning_rate: 0.05
+  num_leaves: 31
+  min_child_samples: 50
+  feature_fraction: 0.9
+  bagging_fraction: 0.8
+  bagging_freq: 1
+  lambda_l2: 1.0
+  verbose: -1
+  num_boost_round: 2000
+  early_stopping_rounds: 100
+
+mlflow:
+  experimento: sentinela-pix
+  modelo_registrado: sentinela-pix-risco
+  alias: campeao

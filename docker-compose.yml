@@ -100,7 +100,30 @@ services:
       postgres:
         condition: service_healthy
 
+  mlflow:
+    # Registro dos treinos e dos modelos (Fase 2): http://localhost:5000
+    # Metadados em SQLite e artefatos num volume; o servidor entrega os artefatos ao cliente.
+    image: ghcr.io/mlflow/mlflow:v2.22.1
+    command:
+      - mlflow
+      - server
+      - --host=0.0.0.0
+      - --port=5000
+      - --backend-store-uri=sqlite:////mlflow/mlflow.db
+      - --artifacts-destination=/mlflow/artifacts
+      - --serve-artifacts
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - mlflow-data:/mlflow
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
 volumes:
   postgres-data:
   redpanda-data:
   grafana-data:
+  mlflow-data:

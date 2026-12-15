@@ -6,7 +6,9 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "confluent-kafka>=2.6",
+    "lightgbm>=4.5",
     "matplotlib>=3.9",
+    "mlflow-skinny>=2.19,<3",
     "numpy>=2.1",
     "pandas>=2.2",
     "psycopg[binary]>=3.2",
@@ -14,6 +16,7 @@ dependencies = [
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
     "pyyaml>=6.0",
+    "scikit-learn>=1.5",
     "tzdata>=2024.2",
 ]
 
@@ -35,6 +38,10 @@ addopts = "-q"
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+
+[tool.ruff.lint.per-file-ignores]
+# O relatório monta tabelas em Markdown; quebrar essas linhas deixaria o texto ilegível.
+"evals/model_report.py" = ["E501"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "N", "RUF"]

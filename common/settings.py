@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     kafka_bootstrap_servers: str = "127.0.0.1:19092"
     redis_url: str = "redis://localhost:6379/0"
     stream_rate_tps: float = 50.0
+    mlflow_tracking_uri: str = ""  # vazio: o treino roda sem registrar no MLflow
 
     @property
     def postgres_conninfo(self) -> str:
