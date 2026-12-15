@@ -57,6 +57,7 @@ services:
       - >
         rpk topic create pix.transactions -p 6 -r 1 -X brokers=redpanda:9092 || true;
         rpk topic create sim.ground_truth -p 6 -r 1 -X brokers=redpanda:9092 || true;
+        rpk topic create pix.decisions -p 6 -r 1 -X brokers=redpanda:9092 || true;
         rpk topic list -X brokers=redpanda:9092
     restart: "no"
 
@@ -122,8 +123,23 @@ services:
       timeout: 5s
       retries: 20
 
+  prometheus:
+    # Coleta as métricas da API (porta 8000) e do consumidor (9101), que rodam fora do Docker.
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "127.0.0.1:9090:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
 volumes:
   postgres-data:
   redpanda-data:
   grafana-data:
   mlflow-data:
+  prometheus-data:

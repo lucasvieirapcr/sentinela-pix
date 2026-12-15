@@ -1,0 +1,12 @@
+# A API e o consumidor rodam no computador (fora do Docker): host.docker.internal chega neles.
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: scoring-api
+    metrics_path: /metrics/
+    static_configs:
+      - targets: ["host.docker.internal:8000"]
+  - job_name: scoring-consumidor
+    static_configs:
+      - targets: ["host.docker.internal:9101"]

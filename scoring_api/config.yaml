@@ -1,0 +1,24 @@
+# Faixas de decisão da Fase 3. Cada PIX cai em uma faixa pelo score do modelo.
+# Cortes escolhidos pela precisão por faixa na validação (maio), documentados no README:
+#   abaixo do limiar de custo  0,0025% de fraude  -> aprovar
+#   limiar até 0,20            8% a 24%           -> confirmar (o cliente confirma no app)
+#   0,20 até 0,95              34% a 69%          -> segurar (vai para a fila do analista)
+#   0,95 ou mais               95%                -> bloquear
+faixas:
+  confirmar: limiar # usa o limiar de custo salvo com o modelo (meta.json)
+  segurar: 0.20
+  bloquear: 0.95
+
+modelo:
+  # Sem MLFLOW_TRACKING_URI ou com o MLflow fora do ar, usa os arquivos locais.
+  registrado: sentinela-pix-risco
+  alias: campeao
+  pasta_local: data/model
+
+kafka:
+  topico_entrada: pix.transactions
+  topico_saida: pix.decisions
+  grupo: sentinela-scoring
+  lote_maximo: 500
+
+shap_top: 3

@@ -11,11 +11,11 @@ PY = $(UV) run python
 CONFIG ?= simulator/config.yaml
 RATE ?= 50
 
-.PHONY: help install up down reset simulate generate load stream analyze features train eval model test lint format check
+.PHONY: help install up down reset simulate generate load stream analyze features train eval model online-warm parity api api-4 score-stream load-test latency-report test lint format check
 
 help:
 	@echo "install   instala dependências (uv sync)"
-	@echo "up        sobe a infraestrutura (Postgres, Redpanda, Redis, Grafana)"
+	@echo "up        sobe a infraestrutura (Postgres, Redpanda, Redis, Grafana, MLflow, Prometheus)"
 	@echo "down      derruba a infraestrutura (mantém os dados)"
 	@echo "reset     derruba e apaga os volumes"
 	@echo "simulate  gera o histórico (Parquet) e carrega no Postgres"
@@ -25,6 +25,12 @@ help:
 	@echo "train     treina o LightGBM, escolhe o limiar e registra no MLflow"
 	@echo "eval      avalia no teste: docs/fase2_avaliacao.md e evals.results"
 	@echo "model     features + train + eval"
+	@echo "online-warm  prepara o Redis (cadastro + histórico) para o tempo real"
+	@echo "parity    confere que as features em tempo real batem com as do treino"
+	@echo "api       sobe a API de score em http://127.0.0.1:8000 (api-4: 4 processos)"
+	@echo "score-stream  consumidor: pix.transactions -> score -> pix.decisions + Postgres"
+	@echo "load-test teste de carga da API com Locust (API no ar)"
+	@echo "latency-report  gera docs/fase3_latencia.md"
 	@echo "test      roda os testes"
 	@echo "lint      ruff check + verificação de formato"
 
@@ -67,6 +73,27 @@ eval: .env
 	$(PY) -m evals.model_report
 
 model: features train eval
+
+online-warm: .env
+	$(PY) -m features.warm
+
+parity: .env
+	$(PY) -m features.warm --paridade
+
+api: .env
+	$(PY) -m uvicorn scoring_api.app:app --host 127.0.0.1 --port 8000 --log-level warning
+
+api-4: .env
+	$(PY) -m uvicorn scoring_api.app:app --host 127.0.0.1 --port 8000 --log-level warning --workers 4
+
+score-stream: .env
+	$(PY) -m scoring_api.consumer
+
+load-test:
+	$(PY) -m loadtest.run
+
+latency-report: .env
+	$(PY) -m evals.latency_report
 
 test:
 	$(UV) run pytest
