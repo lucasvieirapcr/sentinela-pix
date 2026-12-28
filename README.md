@@ -11,12 +11,12 @@ explicações geradas por IA e monitoramento em produção, tudo sobre um **banc
 
 | Fase | Entrega | Status |
 |---|---|---|
-| 1 | Simulador de banco e streaming | ✅ concluída |
-| 2 | Features, linha de base com regras, LightGBM, curva de custo | ✅ concluída |
-| 3 | Score em tempo real (FastAPI + Redis + Kafka), p99 de 10 ms por PIX | ✅ concluída |
-| 4 | Grafo de contas laranja: 12 de 12 anéis no teste, 1 conta legítima marcada | ✅ concluída |
-| 5 | Fila do analista e IA generativa (Claude), com checagem de números | ✅ concluída |
-| 6 | Observabilidade, deriva, campeão × desafiante | ⏳ próxima |
+| 1 | Simulador de banco e streaming | concluída |
+| 2 | Features, linha de base com regras, LightGBM, curva de custo | concluída |
+| 3 | Score em tempo real (FastAPI + Redis + Kafka), p99 de 10 ms por PIX | concluída |
+| 4 | Grafo de contas laranja: 12 de 12 anéis no teste, 1 conta legítima marcada | concluída |
+| 5 | Fila do analista e IA generativa (Claude), com checagem de números | concluída |
+| 6 | Observabilidade, deriva, campeão × desafiante | próxima |
 
 ## Como rodar
 
