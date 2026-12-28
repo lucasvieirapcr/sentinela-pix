@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import date
 
 import pandas as pd
@@ -11,6 +12,9 @@ import yaml
 from simulator.config import DEFAULT_CONFIG_PATH, SimulatorConfig
 from simulator.generator import iter_transactions
 from simulator.world import World, build_world
+
+# Os testes não acessam o banco, mas as configurações exigem a senha (no CI não há .env).
+os.environ.setdefault("POSTGRES_PASSWORD", "apenas-teste")
 
 
 def small_config_dict() -> dict:
