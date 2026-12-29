@@ -7,6 +7,47 @@ explicações geradas por IA e monitoramento em produção, tudo sobre um **banc
 > Não representa sistemas, políticas ou dados de nenhuma instituição financeira real. Os padrões
 > de fraude são simplificados e descritos em nível geral, com finalidade de prevenção.
 
+## O problema
+
+O PIX cai na hora e quase nunca volta. O banco tem poucos milissegundos para decidir se libera,
+pede confirmação ou segura, e os dois erros custam: a fraude que passa vira prejuízo, e o
+cliente honesto parado vira atrito. Este projeto monta o caminho inteiro dessa decisão e mede
+cada parte: dados, modelo, tempo real, fila de analistas e o que acontece quando o golpe muda.
+
+## Resultados
+
+| Pergunta | Resposta medida |
+|---|---|
+| O modelo vale a pena? | Custo do mês 82% menor que o das regras (R$ 23,8 mil contra R$ 133,6 mil) |
+| Dá tempo de decidir? | p99 de 10 ms por PIX com o computador livre; passou de 100 ms em um pico com tudo ligado |
+| Acha redes de laranjas? | 12 de 12 anéis no teste, com 1 conta legítima marcada |
+| Percebe quando o golpe muda? | Sim, em 17 dias, pelo recall. O PSI de todos os PIX nunca avisou |
+| Retreinar resolveu? | Pega 97% das fraudes contra 88%, mas perdeu um golpe grande: não foi promovido |
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+    SIM[Simulador] -->|pix.transactions| K[(Redpanda)]
+    K --> C[Consumidor de score]
+    R[(Redis<br/>janelas por conta)] <--> C
+    ML[MLflow<br/>campeão e desafiante] --> C
+    C -->|pix.decisions| K
+    C --> PG[(PostgreSQL)]
+    C -.->|modo sombra| PG
+    API[API de score<br/>FastAPI] <--> R
+    PG --> Q[Fila do analista<br/>+ explicação do LLM]
+    Q -->|rótulos| T[Retreino<br/>Prefect]
+    T --> ML
+    G[Grafo de laranjas] --> R
+    PG --> G
+    C --> P[Prometheus]
+    API --> P
+    P --> GR[Grafana<br/>painéis e alertas]
+    D[Monitor de deriva] --> PG
+    PG --> GR
+```
+
 ## Status
 
 | Fase | Entrega | Status |
@@ -16,7 +57,7 @@ explicações geradas por IA e monitoramento em produção, tudo sobre um **banc
 | 3 | Score em tempo real (FastAPI + Redis + Kafka), p99 de 10 ms por PIX | concluída |
 | 4 | Grafo de contas laranja: 12 de 12 anéis no teste, 1 conta legítima marcada | concluída |
 | 5 | Fila do analista e IA generativa (Claude), com checagem de números | concluída |
-| 6 | Observabilidade, deriva, campeão × desafiante | próxima |
+| 6 | Painéis e alertas, detecção de deriva, desafiante em modo sombra | concluída |
 
 ## Como rodar
 
@@ -43,6 +84,10 @@ make cases         # abre os casos e prepara a fila (make cases-demo: analista s
 make analyst-ui    # tela do analista em http://localhost:8501
 make ai-eval       # avalia a IA: docs/fase5_ia.md
 make routines      # agenda as rotinas diária e semanal (Prefect)
+make drift-features  # features do 2º semestre, depois da mudança de tática
+make retrain       # retreina o desafiante e compara: docs/fase6_desafiante.md
+make drift         # monitor de deriva: docs/fase6_deriva.md e painéis
+make shadow-report # custo e resultado do modo sombra: docs/fase6_sombra.md
 make test       # testes
 make lint       # ruff
 ```
@@ -52,7 +97,7 @@ make lint       # ruff
 | PostgreSQL | `127.0.0.1:15432` (porta alta para não colidir com outros Postgres na máquina) |
 | Redpanda (API Kafka) | `127.0.0.1:19092` |
 | Redpanda Console | http://localhost:8080 |
-| Grafana | http://localhost:3000 (fonte de dados PostgreSQL já provisionada) |
+| Grafana | http://localhost:3000 (pasta *Sentinela PIX*: 5 painéis e 5 alertas prontos; porta em `GRAFANA_PORT`) |
 | Redis | `127.0.0.1:6379` |
 | MLflow | http://localhost:5000 (treinos e o modelo `sentinela-pix-risco`, alias `campeao`) |
 | API de score | http://127.0.0.1:8000/docs (`POST /score`, `/health`, `/metrics`) |
@@ -105,7 +150,7 @@ O simulador ([simulator/](simulator/)) funciona em duas etapas, sempre com seed 
 
 **Mudança de tática** (`fraud.tactic_change`): a partir de 01/08/2026, já no período de streaming,
 os golpes passam a usar valores ~65% menores, divididos em 2 a 4 transações para destinos
-diferentes. Esse é o insumo para o teste de deriva da Fase 6.
+diferentes. É o que a detecção de deriva da Fase 6 precisa perceber.
 
 **Gabarito separado:** a transação não carrega `is_fraud`, `fraud_type` nem `ring_id`. Esses
 campos ficam em `sim.ground_truth`, `sim.ring_accounts` e no tópico `sim.ground_truth`. Um teste
@@ -355,8 +400,8 @@ próprio limiar, escolhido na validação.
 | Falsos positivos | 272 | 361 |
 
 O desafiante deixa passar R$ 12 mil a menos em fraudes e gera 89 alertas falsos a mais (cerca
-de R$ 1,3 mil de atrito, ao custo de R$ 15 cada). O alias `campeao` continua na versão 2: a
-troca é feita com `make promote`. Detalhes em [docs/fase4_desafiante.md](docs/fase4_desafiante.md).
+de R$ 1,3 mil de atrito, ao custo de R$ 15 cada). Com esse
+resultado, promovi a versão 4 (`make promote`): é ela a campeã nas Fases 5 e 6. Detalhes em [docs/fase4_desafiante.md](docs/fase4_desafiante.md).
 
 ### Como funciona
 
@@ -464,8 +509,8 @@ legítimos. É o preço de não bloquear direto, e é o próximo ajuste de limia
   (`fallbacks="default"`), que tenta de novo num modelo de reserva na mesma chamada.
 - **Prompts versionados** em `ai/prompts/` (`explicacao_v1`...). A versão vai junto em cada
   linha de `ops.llm_calls`, para comparar custo e qualidade entre versões.
-- **Langfuse fica para a Fase 6.** A versão atual pede ClickHouse e armazenamento de objetos;
-  por enquanto `ops.llm_calls` cobre custo, tokens, latência e erros.
+- **Sem Langfuse.** A versão atual pede ClickHouse e armazenamento de objetos, muito para um
+  notebook. `ops.llm_calls` cobre custo, tokens, latência e erros, com painel no Grafana.
 
 ### Um problema que esta fase encontrou
 
@@ -488,6 +533,135 @@ estiver aquecido (`sp:aquecido`).
 - O agendamento usa o servidor temporário do Prefect: para rodar sem parar, seria preciso um
   servidor Prefect próprio.
 
+## Fase 6: observabilidade e deriva
+
+Em 01/08 o simulador muda a tática das fraudes: valores menores, espalhados em mais PIX e mais
+destinos. Ninguém avisa o modelo. As perguntas são: quanto ele piora, quem percebe e o que fazer.
+
+### Quanto piora
+
+| | Julho | Agosto |
+|---|---:|---:|
+| Fraudes pegas | 98,0% | 89,0% |
+| PR-AUC | 0,939 | 0,889 |
+| Prejuízo que passou | R$ 1.694 | R$ 25.538 |
+
+### Quem percebe
+
+| Sinal | Alarmes falsos em julho | Dias até detectar |
+|---|---:|---|
+| PSI em todos os PIX | 0 de 25 dias | não detectou (máximo de 0,05; limite 0,2) |
+| PSI só nos PIX alertados | 12 de 25 dias | já estava em alarme antes da mudança |
+| Volume de alertas, 3 desvios | 0 de 31 dias | 20 |
+| **Recall com rótulos atrasados em 10 dias** | **0 de 8 dias** | **17** |
+
+![Sinais de deriva](docs/img/fase6_deriva.png)
+
+O PSI é o indicador mais usado para deriva, e aqui ele não serviu. Fraude é cerca de 0,1% dos
+PIX: ela pode mudar por completo sem mexer na distribuição geral. Medido só nos alertados ele
+reage, mas também dispara com um anel novo, com o modelo indo bem. O que funcionou foi
+acompanhar o acerto, mesmo esperando os rótulos. Detalhes em
+[docs/fase6_deriva.md](docs/fase6_deriva.md).
+
+### O que fazer: retreino e modo sombra
+
+O desafiante (v5) aprende com abril a agosto, já com a tática nova, e roda em modo sombra:
+pontua os mesmos PIX do campeão sem afetar nenhuma decisão. De 11/10 a 31/12, período que
+nenhum dos dois viu:
+
+| | Campeão (v4) | Desafiante (v5) |
+|---|---:|---:|
+| Fraudes pegas | 88,2% | 97,1% |
+| Falsos positivos | 969 | 1.934 |
+| Prejuízo que passou | R$ 86.228 | R$ 80.469 |
+| Custo total | **R$ 100.763** | R$ 109.479 |
+
+O desafiante pega mais fraudes e, mesmo assim, custa mais. Mais da metade do prejuízo dele vem
+de um golpe só: 4 PIX de um comerciante na madrugada de 19/12, somando R$ 46,5 mil. O campeão deu
+99% de risco a eles; o desafiante, quase zero. Treinado com fraudes de valor menor, ele aprendeu
+que "muito movimento no mês = seguro". Sem esse cliente, ele custaria 38% menos que o campeão.
+
+**Por isso não promovi a v5.** Num teste comum de "qual pega mais" ela venceria. Um próximo treino
+precisa manter exemplos da tática antiga com peso maior. Comparação completa em
+[docs/fase6_desafiante.md](docs/fase6_desafiante.md).
+
+### Painéis e alertas
+
+Cinco painéis no Grafana, em `observability/dashboards/`: tempo real, risco, operação, modelo e
+IA generativa.
+
+![Painel do modelo](docs/img/fase6_painel_modelo.png)
+
+| Alerta | Como provoquei |
+|---|---|
+| p99 acima de 100 ms | pausas de 150 ms no Redis |
+| Volume de alertas a 3 desvios da última hora | rajada de PIX de golpe na API |
+| PSI acima de 0,2 | uma linha de teste em `ops.drift_daily`, apagada depois |
+| Consumidor parado | derrubei o processo |
+| Recall abaixo do esperado | disparou sozinho: a deriva é real |
+
+Os quatro provocados voltaram ao normal quando a causa acabou.
+
+### Latência com tudo ligado
+
+| Medição | p99 |
+|---|---:|
+| Só o score, sem a sombra | 12 ms |
+| Só o score, com a sombra | 10 ms |
+| Streaming com todos os serviços no mesmo notebook, valor típico | 43 a 72 ms |
+| Idem, no pior momento | cerca de 300 ms |
+
+A sombra não pesa: 0,1 ms por PIX, e a diferença entre as duas primeiras linhas é ruído. O que pesa
+é a máquina. Com 16 GB divididos entre 7 contêineres, o streaming e o navegador, a vazão ficou entre
+60 e 95 PIX/s (162 na Fase 3) e a meta de 100 ms estourou por cerca de um minuto. O alerta de p99
+disparou nessa hora, antes de eu provocá-lo.
+
+### Decisões técnicas
+
+- **A sombra roda depois da decisão.** O consumidor publica, grava e confirma o lote; só então o
+  desafiante pontua, com as features já calculadas. Se ele falhar, perde-se a comparação, não a
+  decisão. Um teste cobre isso. Custo medido em [docs/fase6_sombra.md](docs/fase6_sombra.md).
+- **Limites fixados antes do resultado.** Os do PSI e dos desvios são os de mercado. Não ajustei o
+  PSI dos alertados depois de ver os alarmes falsos: julho é o controle, e ajustar o limite nele
+  esconderia o problema.
+- **O piso do recall depende do volume.** Com poucas fraudes na janela a oscilação é maior, então
+  o limite é a referência menos 3 erros-padrão, e não um número fixo.
+- **Features do 2º semestre calculadas em partes.** São 6,6 milhões de PIX, e a conta inteira não
+  cabe na memória do notebook. Separar por conta de origem e por conta de destino dá o mesmo
+  resultado: 0 diferenças em 270 mil PIX comparados com o arquivo do treino.
+
+### Um problema que esta fase encontrou
+
+Ao ligar, o consumidor informava um atraso de 263 mil mensagens que não existia. Antes da
+primeira leitura ele não tem posição, e o cálculo usava o tamanho do tópico inteiro. Só apareceu
+quando a métrica virou painel. Agora ele parte do último offset confirmado, com teste.
+
+### Limitações conhecidas (Fase 6)
+
+- A mudança de tática é uma só, com data marcada. Na vida real ela é gradual e vem misturada.
+- O recall em produção também depende de a vítima reclamar. Aqui todo rótulo chega em 10 dias, o
+  que é otimista.
+- O monitor percorre o semestre simulado de uma vez (`make drift`); não está nas rotinas do
+  Prefect.
+- A diferença de custo entre os modelos depende de poucos golpes grandes. Um período maior
+  poderia mudar a conta.
+- O painel de IA generativa mostra custo zero porque só rodei o modo offline, sem chave de LLM.
+- Os alertas aparecem no Grafana, mas nenhum destino (e-mail, Slack) está configurado.
+
+## LGPD e explicabilidade
+
+- **Nenhum dado pessoal.** Clientes, contas e chaves são gerados (`cli_000123`, `acc_000123`).
+- **Decisão automatizada (art. 20).** Todo PIX não aprovado guarda o score, a regra, a versão do
+  modelo e as três features que mais pesaram (SHAP). Dá para explicar e revisar cada caso.
+- **Revisão por uma pessoa.** Casos vão para a fila do analista, e o rascunho do MED sai sempre
+  marcado para revisão. Nenhuma rotina troca o modelo sozinha.
+- **O que faltaria num banco real:** prazo de retenção para `risk.scores`, controle de acesso por
+  perfil e avaliação de viés por grupo de clientes, já que `perfil` é uma feature do modelo.
+
+## Demonstração
+
+Roteiro de 10 minutos em [docs/demo.md](docs/demo.md).
+
 ## Estrutura
 
 ```
@@ -498,9 +672,10 @@ features/         contrato das features, cálculo histórico, tempo real (Redis)
 scoring_api/      API de score, consumidor, faixas de decisão, métricas e gravação no banco
 loadtest/         teste de carga com Locust
 model/            regras de base, treino, métricas e curva de custo
-evals/            avaliação do modelo e relatório de latência
+evals/            avaliação do modelo, latência, IA e modo sombra
 infra/postgres/   schemas e tabelas (executados na criação do volume)
-observability/    Prometheus e provisionamento do Grafana
+drift/            features do 2º semestre, sinais de deriva e retreino
+observability/    Prometheus, painéis e alertas do Grafana
 graph/            detecção de anéis no grafo, avaliação contra o gabarito e figura
 ai/               cliente do LLM, prompts versionados, taxonomia de golpes e checagem de números
 cases/            fila de casos, rótulos dos analistas e o "mundo de fora" simulado
@@ -513,14 +688,15 @@ docs/             análises e imagens
 
 ## Solução de problemas
 
+- **Grafana não sobe (porta 3000 ocupada):** troque `GRAFANA_PORT` no `.env`.
 - **`uv` não encontrado no Windows:** o Makefile já usa `python -m uv` no Windows. Para chamar
   o `uv` direto no terminal, adicione `%APPDATA%\Python\Python312\Scripts` ao PATH.
 - **Use `127.0.0.1`, não `localhost`:** no Windows, `localhost` pode resolver para IPv6 (`::1`),
   onde outro programa pode estar escutando na mesma porta. A conexão abre e nunca responde. Por
   isso o `.env.example` e o Redpanda (`--advertise-kafka-addr`) usam `127.0.0.1`. No Redis, além
   disso, `localhost` dobrava o tempo de cada ida (medido na Fase 3).
-- **Porta ocupada:** troque `POSTGRES_PORT` no `.env`. O Grafana (3000) e o Redpanda Console (8080)
-  usam as mesmas portas de outros projetos comuns; para treinar basta subir o necessário:
+- **Porta ocupada:** troque `POSTGRES_PORT` no `.env`. O Redpanda Console (8080) usa uma porta
+  comum em outros projetos; para treinar basta subir o necessário:
   `docker compose up -d --wait postgres mlflow`.
 - **Erro 500 do Docker durante o treino:** o Docker Desktop ficou sem memória. Pare outros
   containers e reinicie o Docker Desktop.

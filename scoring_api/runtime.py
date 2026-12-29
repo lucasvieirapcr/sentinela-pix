@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import redis
 
 from common.settings import get_settings
@@ -10,6 +12,9 @@ from scoring_api.bands import Bands
 from scoring_api.metrics import MODEL_INFO
 from scoring_api.model import load_model
 from scoring_api.service import Scorer, load_config
+from scoring_api.shadow import ShadowScorer
+
+logger = logging.getLogger(__name__)
 
 
 def build_scorer() -> Scorer:
@@ -24,3 +29,20 @@ def build_scorer() -> Scorer:
         )
     bands = Bands.from_config(cfg["faixas"], model.limiar)
     return Scorer(store, model, bands, cfg.get("shap_top", 3))
+
+
+def build_shadow(champion_version: str) -> ShadowScorer | None:
+    """Desafiante para o modo sombra, ou None se não houver um modelo diferente do campeão."""
+    cfg = load_config().get("sombra", {})
+    if not cfg.get("ativo"):
+        return None
+    try:
+        model = load_model(cfg, get_settings().mlflow_tracking_uri)
+    except Exception as exc:  # sem desafiante, o score segue normalmente
+        logger.warning("Sem desafiante para o modo sombra (%s).", exc)
+        return None
+    if model.versao == champion_version:
+        logger.info("O desafiante é o próprio campeão (v%s): modo sombra desligado.", model.versao)
+        return None
+    logger.info("Modo sombra ligado com o desafiante v%s (%s).", model.versao, model.origem)
+    return ShadowScorer(model)

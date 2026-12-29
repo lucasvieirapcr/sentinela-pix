@@ -8,6 +8,15 @@ split:
   validacao_ate: "2026-06-01" # maio: parada antecipada e escolha do limiar
   # junho: teste, olhado uma única vez no fim
 
+# Fase 6: retreino depois da deriva. A janela anda para a frente e passa a ver a tática nova.
+# Os rótulos levam 10 dias para chegar: este treino só poderia rodar em 11/10, e é daí em
+# diante que ele é comparado com o campeão.
+split_pos_deriva:
+  aquecimento_ate: "2026-04-01"
+  treino_ate: "2026-09-01" # abril a agosto
+  validacao_ate: "2026-10-01" # setembro
+teste_pos_deriva_desde: "2026-10-11"
+
 custo:
   # Quanto custa segurar um PIX legítimo: atendimento, atrito e risco de o cliente desistir.
   atrito_por_falso_positivo: 15.0

@@ -1,0 +1,9 @@
+apiVersion: 1
+
+datasources:
+  - name: Sentinela Prometheus
+    uid: sentinela-prometheus
+    type: prometheus
+    url: http://prometheus:9090
+    jsonData:
+      timeInterval: 5s

@@ -23,9 +23,10 @@ from pydantic import ValidationError
 
 from common.settings import get_settings
 from scoring_api.metrics import CONSUMER_BATCH, CONSUMER_LAG, ERRORS
-from scoring_api.runtime import build_scorer
+from scoring_api.runtime import build_scorer, build_shadow
 from scoring_api.service import Scorer, ScoreResult, load_config
-from scoring_api.storage import ensure_schema, save_results
+from scoring_api.shadow import ShadowScorer
+from scoring_api.storage import ensure_schema, save_results, save_shadow
 from streaming.producer import DeliveryTracker, build_producer, produce
 from streaming.schemas import PixTransactionEvent
 
@@ -38,8 +39,12 @@ def update_lag(consumer: Consumer) -> int:
     total = 0
     for tp in consumer.assignment():
         _, high = consumer.get_watermark_offsets(tp, timeout=2, cached=True)
-        pos = consumer.position([TopicPartition(tp.topic, tp.partition)])[0].offset
-        lag = max(high - pos, 0) if pos >= 0 else high
+        here = [TopicPartition(tp.topic, tp.partition)]
+        pos = consumer.position(here)[0].offset
+        if pos < 0:  # ainda não leu nada nesta execução: vale o último offset confirmado
+            pos = consumer.committed(here, timeout=2)[0].offset
+        # Grupo novo não tem offset confirmado e começa no fim do tópico: não há fila.
+        lag = max(high - pos, 0) if pos >= 0 else 0
         CONSUMER_LAG.labels(str(tp.partition)).set(lag)
         total += lag
     return total
@@ -64,10 +69,22 @@ def process_batch(scorer: Scorer, messages) -> tuple[list[ScoreResult], int]:
     return results, invalid
 
 
+def run_shadow(conn: psycopg.Connection, shadow: ShadowScorer, results) -> None:
+    try:
+        save_shadow(conn, shadow.score_batch(results))
+    except psycopg.OperationalError:
+        raise  # banco fora do ar: o próximo lote também não gravaria as decisões
+    except psycopg.Error as exc:
+        conn.rollback()
+        ERRORS.labels("sombra", type(exc).__name__).inc()
+        logger.exception("Não consegui gravar o resultado do desafiante.")
+
+
 def run(max_messages: int | None, from_beginning: bool) -> None:
     settings = get_settings()
     cfg = load_config()["kafka"]
     scorer = build_scorer()
+    shadow = build_shadow(scorer.model.versao)
     consumer = Consumer(
         {
             "bootstrap.servers": settings.kafka_bootstrap_servers,
@@ -114,6 +131,9 @@ def run(max_messages: int | None, from_beginning: bool) -> None:
                     raise RuntimeError("Decisões não confirmadas pelo broker; lote não confirmado")
                 save_results(conn, results)
                 consumer.commit(asynchronous=False)
+                if shadow is not None:
+                    # Depois do commit: a sombra não atrasa nem refaz nenhuma decisão.
+                    run_shadow(conn, shadow, results)
                 CONSUMER_BATCH.observe(time.perf_counter() - batch_start)
                 processed += len(results)
                 if time.perf_counter() - last_lag > LAG_EVERY_S:

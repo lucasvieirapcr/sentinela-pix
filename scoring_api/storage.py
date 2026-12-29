@@ -14,12 +14,14 @@ from pathlib import Path
 import psycopg
 
 from scoring_api.service import ScoreResult
+from scoring_api.shadow import ShadowResult
 
-SQL_PATH = Path("infra/postgres/init/003_risk.sql")
+SQL_FILES = [Path(f"infra/postgres/init/{f}") for f in ("003_risk.sql", "006_monitoring.sql")]
 
 
 def ensure_schema(conn: psycopg.Connection) -> None:
-    conn.execute(SQL_PATH.read_text(encoding="utf-8"))
+    for path in SQL_FILES:
+        conn.execute(path.read_text(encoding="utf-8"))
     conn.commit()
 
 
@@ -59,3 +61,22 @@ def save_results(conn: psycopg.Connection, results: Sequence[ScoreResult]) -> in
         cur.execute("INSERT INTO risk.decisions SELECT * FROM _decisions ON CONFLICT DO NOTHING")
     conn.commit()
     return inserted
+
+
+def save_shadow(conn: psycopg.Connection, results: Sequence[ShadowResult]) -> None:
+    if not results:
+        return
+    with conn.cursor() as cur:
+        cur.execute(
+            "CREATE TEMP TABLE IF NOT EXISTS _shadow (LIKE risk.shadow_scores INCLUDING DEFAULTS) "
+            "ON COMMIT DELETE ROWS"
+        )
+        with cur.copy(
+            "COPY _shadow (transaction_id, score, alertaria, versao_modelo, latencia_ms) FROM STDIN"
+        ) as copy:
+            for r in results:
+                copy.write_row(
+                    (r.transaction_id, r.score, r.alertaria, r.versao_modelo, r.latencia_ms)
+                )
+        cur.execute("INSERT INTO risk.shadow_scores SELECT * FROM _shadow ON CONFLICT DO NOTHING")
+    conn.commit()

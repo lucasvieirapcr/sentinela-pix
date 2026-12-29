@@ -1,0 +1,18 @@
+# Séries calculadas, usadas nos painéis e nos alertas do Grafana.
+groups:
+  - name: sentinela
+    interval: 15s
+    rules:
+      - record: sentinela:score_p99_ms
+        expr: 1000 * histogram_quantile(0.99, sum by (le) (rate(sentinela_score_latencia_segundos_bucket{etapa="total"}[1m])))
+      # Parte dos PIX que o score não aprovou direto.
+      - record: sentinela:proporcao_alertas
+        expr: >
+          (sum(rate(sentinela_decisoes_total{decisao!="aprovar"}[5m])) or vector(0))
+          / (sum(rate(sentinela_decisoes_total[5m])) > 1)
+      # Quantos desvios-padrão a proporção atual está da última hora. O piso no desvio evita
+      # que um período muito calmo transforme qualquer oscilação em alerta.
+      - record: sentinela:proporcao_alertas_desvios
+        expr: >
+          (sentinela:proporcao_alertas - avg_over_time(sentinela:proporcao_alertas[1h]))
+          / clamp_min(stddev_over_time(sentinela:proporcao_alertas[1h]), 0.0005)

@@ -10,8 +10,9 @@ endif
 PY = $(UV) run python
 CONFIG ?= simulator/config.yaml
 RATE ?= 50
+ATE ?= 2026-10-11
 
-.PHONY: help install up down reset simulate generate load stream analyze features train eval model online-warm parity api api-4 score-stream load-test latency-report graph graph-eval graph-plot challenger promote promote-revert cases cases-demo labels analyst-ui ai-eval routine-daily routine-weekly routines test lint format check
+.PHONY: help install up down reset simulate generate load stream analyze features train eval model online-warm parity api api-4 score-stream load-test latency-report graph graph-eval graph-plot challenger promote promote-revert cases cases-demo labels analyst-ui ai-eval routine-daily routine-weekly routines drift-features drift retrain shadow-report warm-until test lint format check
 
 help:
 	@echo "install   instala dependências (uv sync)"
@@ -42,6 +43,11 @@ help:
 	@echo "analyst-ui  tela do analista em http://localhost:8501"
 	@echo "ai-eval   avalia a IA: docs/fase5_ia.md e evals.results"
 	@echo "routines  agenda as rotinas diária e semanal (Prefect)"
+	@echo "drift-features  features do 2º semestre (data/drift/)"
+	@echo "retrain   retreina o desafiante com a tática nova: docs/fase6_desafiante.md"
+	@echo "drift     monitor de deriva: docs/fase6_deriva.md e painéis do Grafana"
+	@echo "shadow-report  custo e resultado do modo sombra: docs/fase6_sombra.md"
+	@echo "warm-until  prepara o Redis até uma data do 2º semestre (ATE=2026-10-11)"
 	@echo "test      roda os testes"
 	@echo "lint      ruff check + verificação de formato"
 
@@ -69,7 +75,7 @@ load: .env
 	$(PY) -m simulator.load
 
 stream: .env
-	$(PY) -m simulator.stream --config $(CONFIG) --rate $(RATE)
+	$(PY) -m simulator.stream --config $(CONFIG) --rate $(RATE) $(if $(DIA),--start-day $(DIA))
 
 analyze:
 	$(PY) -m simulator.analysis
@@ -149,6 +155,21 @@ routine-weekly: .env
 
 routines: .env
 	$(PY) -m flows.routines agendar
+
+drift-features:
+	$(PY) -m drift.features_year
+
+retrain: .env
+	$(PY) -m drift.retrain
+
+drift: .env
+	$(PY) -m drift.monitor
+
+shadow-report: .env
+	$(PY) -m evals.shadow_report
+
+warm-until: .env
+	$(PY) -m features.warm --ate $(ATE)
 
 test:
 	$(UV) run pytest

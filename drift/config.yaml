@@ -1,0 +1,27 @@
+# Monitoramento de deriva (Fase 6). Limites fixados antes de olhar o resultado.
+
+# Junho: último mês de teste, com rótulos completos e antes da mudança de tática.
+referencia:
+  inicio: "2026-06-01"
+  fim: "2026-06-30"
+
+# Primeiro dia monitorado. Julho serve de controle: nada mudou ainda, então um sinal que
+# dispare em julho é alarme falso.
+inicio: "2026-07-01"
+
+psi:
+  faixas: 10
+  janela_dias: 7
+  limite: 0.2
+  features_importantes: 10 # as de maior ganho no modelo
+  minimo_na_janela: 100 # abaixo disso o PSI é só ruído de amostra
+
+volume:
+  historico_dias: 28
+  desvios: 3
+
+# Os rótulos chegam depois: o cliente contesta, o analista decide.
+desempenho:
+  atraso_rotulos_dias: 10
+  janela_dias: 14
+  desvios: 3
