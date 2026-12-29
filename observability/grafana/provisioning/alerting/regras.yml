@@ -1,0 +1,127 @@
+# Alertas do Sentinela PIX. Aparecem em Alerting > Alert rules. Para receber por e-mail ou
+# Slack, configure um contact point: nenhum destino vem pronto.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: tempo-real
+    folder: Sentinela PIX
+    interval: 30s
+    rules:
+      - uid: sentinela-p99
+        title: Latência p99 acima de 100 ms
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        labels: { severidade: alta }
+        annotations:
+          summary: O score está demorando mais que a meta de 100 ms.
+          __dashboardUid__: sentinela-tempo-real
+          __panelId__: "6"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: sentinela-prometheus
+            model: { refId: A, instant: true, expr: "sentinela:score_p99_ms" }
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [100] } }] }
+
+      - uid: sentinela-volume
+        title: Volume de alertas fora do normal
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        labels: { severidade: media }
+        annotations:
+          summary: A proporção de PIX não aprovados está a mais de 3 desvios-padrão da última hora.
+          __dashboardUid__: sentinela-tempo-real
+          __panelId__: "7"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: sentinela-prometheus
+            model: { refId: A, instant: true, expr: "abs(sentinela:proporcao_alertas_desvios)" }
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [3] } }] }
+
+      - uid: sentinela-consumidor
+        title: Consumidor parado
+        condition: B
+        for: 1m
+        noDataState: Alerting
+        execErrState: Error
+        labels: { severidade: alta }
+        annotations:
+          summary: O Prometheus não alcança o consumidor do score (porta 9101). Os PIX estão sem decisão.
+          __dashboardUid__: sentinela-tempo-real
+          __panelId__: "9"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: sentinela-prometheus
+            model: { refId: A, instant: true, expr: 'up{job="scoring-consumidor"}' }
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: threshold, expression: A, conditions: [{ evaluator: { type: lt, params: [1] } }] }
+
+  - orgId: 1
+    name: deriva
+    folder: Sentinela PIX
+    interval: 1m
+    rules:
+      - uid: sentinela-psi
+        title: PSI acima de 0,2 em feature importante
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severidade: media }
+        annotations:
+          summary: A distribuição de uma feature importante mudou em relação ao mês de referência.
+          __dashboardUid__: sentinela-modelo
+          __panelId__: "1"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: sentinela-postgres
+            model:
+              refId: A
+              format: table
+              rawQuery: true
+              rawSql: >-
+                SELECT max(valor) AS psi FROM ops.drift_daily WHERE sinal = 'psi_todos'
+                AND dia = (SELECT max(dia) FROM ops.drift_daily WHERE sinal = 'psi_todos')
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [0.2] } }] }
+
+      - uid: sentinela-recall
+        title: Recall abaixo do esperado
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severidade: alta }
+        annotations:
+          summary: O modelo deixa passar mais fraude do que no mês de referência. Avalie o retreino.
+          __dashboardUid__: sentinela-modelo
+          __panelId__: "3"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: sentinela-postgres
+            model:
+              refId: A
+              format: table
+              rawQuery: true
+              rawSql: >-
+                SELECT max(disparou::int) AS disparou FROM ops.drift_daily
+                WHERE sinal = 'recall_atrasado'
+                AND dia = (SELECT max(dia) FROM ops.drift_daily WHERE sinal = 'recall_atrasado')
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [0] } }] }

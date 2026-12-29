@@ -15,6 +15,13 @@ modelo:
   alias: campeao
   pasta_local: data/model
 
+# Desafiante em modo sombra (só no consumidor). Se for a mesma versão do campeão, não roda.
+sombra:
+  ativo: true
+  registrado: sentinela-pix-risco
+  alias: desafiante
+  pasta_local: data/model/desafiante
+
 kafka:
   topico_entrada: pix.transactions
   topico_saida: pix.decisions

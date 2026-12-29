@@ -1,6 +1,8 @@
 """Prepara o Redis para o tempo real e confere a paridade com o treino.
 
     python -m features.warm             cadastro + histórico inteiro (antes do streaming)
+    python -m features.warm --ate 2026-10-11   histórico até essa data (usa o 2º semestre), para
+                                        o streaming continuar dali com --start-day
     python -m features.warm --paridade  confere, num banco separado do Redis, que as features
                                         em tempo real batem com data/features/features.parquet
 
@@ -22,6 +24,20 @@ from features.online import OnlineFeatureStore, Tx
 from features.spec import FEATURE_COLUMNS
 
 PARITY_DB = 1  # banco separado do Redis: a conferência não mexe no estado de produção
+
+
+def _load_until(data: Path, until: pd.Timestamp) -> dict[str, pd.DataFrame]:
+    """Como `_load_bank`, com o histórico estendido pelo segundo semestre até `until`."""
+    tables = _load_bank(data)
+    rest = pd.read_parquet(
+        data / "graph" / "segundo_semestre.parquet",
+        columns=list(tables["transactions"].columns),
+        filters=[("ocorrida_em", "<", until)],
+    )
+    tables["transactions"] = pd.concat([tables["transactions"], rest], ignore_index=True)
+    marks = pd.read_parquet(data / "graph" / "marcacoes_ano.parquet")
+    tables["marcacoes"] = marks.sort_values("marcada_em").drop_duplicates("conta")
+    return tables
 
 
 def _load_bank(data: Path) -> dict[str, pd.DataFrame]:
@@ -100,8 +116,14 @@ def main() -> None:
     parser.add_argument("--paridade", action="store_true")
     parser.add_argument("--corte", default="2026-06-01")
     parser.add_argument("--n", type=int, default=20_000)
+    parser.add_argument("--ate", help="data final do histórico (AAAA-MM-DD), após 30/06")
     args = parser.parse_args()
     started = time.perf_counter()
+    if args.ate:
+        until = pd.Timestamp(args.ate, tz="America/Sao_Paulo")
+        warm(redis.Redis.from_url(get_settings().redis_url), _load_until(args.data, until), until)
+        print(f"Pronto em {time.perf_counter() - started:.0f} s.")
+        return
     tables = _load_bank(args.data)
     if args.paridade:
         bad = parity(tables, args.data, args.corte, args.n)

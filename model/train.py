@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 import warnings
 from pathlib import Path
@@ -18,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 from features.spec import CATEGORICAL_COLUMNS, FEATURE_COLUMNS
-from model.dataset import load_config, load_dataset, temporal_split
+from model.dataset import Split, load_config, load_dataset, temporal_split
 from model.metrics import alert_metrics, best_threshold, cost_curve, pr_auc
 
 MODEL_DIR = Path("data/model")
@@ -64,6 +65,8 @@ def log_to_mlflow(
     if not uri:
         print("MLFLOW_TRACKING_URI vazio: treino não registrado no MLflow.")
         return None
+    # O MLflow imprime um emoji ao fechar o run, e o terminal do Windows (cp1252) dá erro.
+    os.environ.setdefault("MLFLOW_SUPPRESS_PRINTING_URL_TO_STDOUT", "true")
     import mlflow
     from mlflow import MlflowClient
 
@@ -101,22 +104,7 @@ def cfg_alias() -> str:
     return load_config()["mlflow"]["alias"]
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Treina o modelo de risco.")
-    parser.add_argument("--sem-mlflow", action="store_true", help="não registra no MLflow")
-    parser.add_argument(
-        "--desafiante",
-        action="store_true",
-        help="grava em data/model/desafiante e registra com o alias 'desafiante', sem mexer "
-        "no campeão (a troca é uma decisão separada)",
-    )
-    args = parser.parse_args()
-    model_dir = MODEL_DIR / "desafiante" if args.desafiante else MODEL_DIR
-    alias = "desafiante" if args.desafiante else cfg_alias()
-
-    started = time.perf_counter()
-    cfg = load_config()
-    split = temporal_split(load_dataset(), cfg)
+def print_split(split: Split) -> None:
     print(
         "Treino {:,} ({} fraudes) | validação {:,} ({}) | teste {:,} ({})".format(
             len(split.treino),
@@ -128,6 +116,12 @@ def main() -> None:
         )
     )
 
+
+def fit_and_save(
+    split: Split, cfg: dict[str, Any], model_dir: Path, alias: str, registrar: bool = True
+) -> dict[str, Any]:
+    """Treina, escolhe o limiar na validação, grava em `model_dir` e registra no MLflow."""
+    started = time.perf_counter()
     model = train_model(split.treino, split.validacao, cfg)
     val_score = model.predict(to_matrix(split.validacao), num_iteration=model.best_iteration)
     test_score = model.predict(to_matrix(split.teste), num_iteration=model.best_iteration)
@@ -176,7 +170,7 @@ def main() -> None:
         f"Melhor iteração {model.best_iteration}, PR-AUC validação {val_metrics['pr_auc']:.3f}, "
         f"limiar {threshold:.4f} (custo de R$ {cost_fp:.0f} por falso positivo)"
     )
-    if not args.sem_mlflow:
+    if registrar:
         try:
             meta["versao_mlflow"] = log_to_mlflow(model_path, meta, cfg, alias)
         except Exception as exc:  # o treino vale mesmo se o MLflow estiver fora do ar
@@ -185,6 +179,25 @@ def main() -> None:
             json.dumps(meta, indent=2, ensure_ascii=False), "utf-8"
         )
     print(f"Pronto em {time.perf_counter() - started:.0f} s.")
+    return meta
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Treina o modelo de risco.")
+    parser.add_argument("--sem-mlflow", action="store_true", help="não registra no MLflow")
+    parser.add_argument(
+        "--desafiante",
+        action="store_true",
+        help="grava em data/model/desafiante e registra com o alias 'desafiante', sem mexer "
+        "no campeão (a troca é uma decisão separada)",
+    )
+    args = parser.parse_args()
+    model_dir = MODEL_DIR / "desafiante" if args.desafiante else MODEL_DIR
+    alias = "desafiante" if args.desafiante else cfg_alias()
+    cfg = load_config()
+    split = temporal_split(load_dataset(), cfg)
+    print_split(split)
+    fit_and_save(split, cfg, model_dir, alias, registrar=not args.sem_mlflow)
 
 
 if __name__ == "__main__":

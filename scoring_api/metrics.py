@@ -48,4 +48,14 @@ CONSUMER_BATCH = Histogram(
     "Tempo para processar um lote do consumidor (score, publicação e gravação no banco)",
     buckets=(0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0),
 )
+SHADOW = Counter(
+    "sentinela_sombra_total",
+    "PIX pontuados também pelo desafiante, por concordância com o campeão",
+    ["resultado"],
+)
+SHADOW_LATENCY = Histogram(
+    "sentinela_sombra_latencia_segundos",
+    "Tempo do desafiante por PIX (fora do caminho da decisão)",
+    buckets=LATENCY_BUCKETS,
+)
 MODEL_INFO = Gauge("sentinela_modelo_info", "Modelo em uso", ["versao", "origem"])
